@@ -1,7 +1,7 @@
 # hrt-game
 A top-down 2D hostage rescue game inspired by Rainbow Six/Ghost Recon, but with very simple graphics.
 
-Built with .NET 8 and the [Chroma](https://github.com/Chroma-2D/Chroma) 2D framework (NuGet package `Chroma`).
+Built with .NET 11 and the [Chroma](https://github.com/Chroma-2D/Chroma) 2D framework (NuGet package `Chroma`).
 
 ## Features
 - Random maze generation with varying corridor widths (1–3 tiles), always fully connected, optional seed for reproducibility.
@@ -13,7 +13,7 @@ Built with .NET 8 and the [Chroma](https://github.com/Chroma-2D/Chroma) 2D frame
 - `tests/HrtGame.Tests` – xUnit tests (connectivity, determinism, collision)
 
 ## Build, test, run
-Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download) or newer.
+Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download) (solution is `HrtGame.slnx`).
 
 ```
 dotnet build
