@@ -39,13 +39,20 @@ internal class GameCore : Game
 
     protected override void Initialize(IContentProvider content)
     {
-        Window.Size = new Size(960, 640);
+        Window.Mode.SetBorderlessFullScreen();
         Regenerate();
     }
 
     protected override void KeyPressed(KeyEventArgs e)
     {
-        if (e.KeyCode == KeyCode.Space || e.KeyCode == KeyCode.R)
+        if (e.KeyCode == KeyCode.F11)
+        {
+            if (Window.IsBorderlessFullScreen)
+                Window.Mode.SetWindowed(960, 640, true);
+            else
+                Window.Mode.SetBorderlessFullScreen();
+        }
+        else if (e.KeyCode == KeyCode.Space || e.KeyCode == KeyCode.R)
             Regenerate();
         else if (e.KeyCode == KeyCode.Escape)
             Quit();

@@ -35,5 +35,8 @@ The camera follows the player and is clamped to the level bounds; levels smaller
 | Mouse | Aim / face |
 | Space or R | Generate a new map |
 | Esc | Quit |
+| F11 | Toggle borderless fullscreen / 960x640 window |
+
+The game starts in borderless fullscreen at the desktop resolution; the camera uses the actual window size each frame.
 
 The current seed is shown in the window title.
