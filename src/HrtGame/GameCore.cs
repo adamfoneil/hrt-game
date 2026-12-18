@@ -15,21 +15,26 @@ internal class GameCore : Game
     private const float PlayerSpeed = 6f; // tiles per second
 
     private static readonly Color FloorColor = new(214, 208, 190);
-    private static readonly Color WallColor = new(40, 44, 52);
+    private static readonly Color WallColor = new(70, 76, 90);
+    private static readonly Color DimFloorColor = new(84, 82, 76);
+    private static readonly Color DimWallColor = new(28, 30, 36);
     private static readonly Color PlayerColor = new(52, 120, 220);
     private static readonly Color FacingColor = new(220, 40, 40);
 
     private readonly Random _seedSource = new();
     private readonly MazeOptions _options;
+    private readonly float _visionRadius;
     private TileMap _map = null!;
     private Player _player = null!;
+    private FogOfWar _fog = null!;
     private int _seed;
     private int? _nextSeed;
 
-    public GameCore(int? seed, MazeOptions options)
+    public GameCore(int? seed, MazeOptions options, float visionRadius)
     {
         _nextSeed = seed;
         _options = options;
+        _visionRadius = visionRadius;
     }
 
     protected override void Initialize(IContentProvider content)
@@ -67,11 +72,12 @@ internal class GameCore : Game
         var mouse = Mouse.GetPosition();
         var cam = CameraOffset();
         _player.AimAt((mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize);
+        _fog.Update(_player.X, _player.Y);
     }
 
     protected override void Draw(RenderContext context)
     {
-        context.Clear(WallColor.R, WallColor.G, WallColor.B, 255);
+        context.Clear(0, 0, 0, 255);
 
         var cam = CameraOffset();
         var vw = Window.Size.Width;
@@ -86,8 +92,13 @@ internal class GameCore : Game
         for (var y = y0; y <= y1; y++)
         for (var x = x0; x <= x1; x++)
         {
-            if (_map.IsFloor(x, y))
-                context.Rectangle(ShapeMode.Fill, x * TileSize - cam.X, y * TileSize - cam.Y, TileSize, TileSize, FloorColor);
+            if (!_fog.IsExplored(x, y))
+                continue;
+            var lit = _fog.IsVisible(x, y);
+            var color = _map.IsFloor(x, y)
+                ? (lit ? FloorColor : DimFloorColor)
+                : (lit ? WallColor : DimWallColor);
+            context.Rectangle(ShapeMode.Fill, x * TileSize - cam.X, y * TileSize - cam.Y, TileSize, TileSize, color);
         }
 
         var px = _player.X * TileSize - cam.X;
@@ -121,5 +132,7 @@ internal class GameCore : Game
         _nextSeed = null;
         _map = MazeGenerator.Generate(_seed, _options);
         _player = Player.SpawnOn(_map);
+        _fog = new FogOfWar(_map, _visionRadius);
+        _fog.Update(_player.X, _player.Y);
     }
 }

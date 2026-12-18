@@ -21,7 +21,10 @@ dotnet test
 dotnet run --project src/HrtGame            # random map
 dotnet run --project src/HrtGame -- 12345   # reproducible map for seed 12345
 dotnet run --project src/HrtGame -- 12345 40 30   # seed, then maze size in cells (large levels scroll)
+dotnet run --project src/HrtGame -- 12345 40 30 7 # ...and fog-of-war vision radius in tiles (default 5)
 ```
+
+Fog of war: the map starts hidden; tiles within the vision radius and in line of sight (walls block it) are fully lit, and previously explored tiles stay visible but dimmed.
 
 The camera follows the player and is clamped to the level bounds; levels smaller than the window are centred.
 

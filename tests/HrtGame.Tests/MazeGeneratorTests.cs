@@ -93,6 +93,40 @@ public class MazeGeneratorTests
         Assert.Equal(MathF.PI / 2, player.Facing, 3);
     }
 
+    [Fact]
+    public void Fog_blocks_line_of_sight_and_remembers_explored_tiles()
+    {
+        var map = new TileMap(9, 3);
+        for (var x = 1; x <= 7; x++)
+            map[x, 1] = Tile.Floor;
+        map[4, 1] = Tile.Wall;
+
+        var fog = new FogOfWar(map, 5f);
+        fog.Update(1.5f, 1.5f);
+
+        Assert.True(fog.IsVisible(3, 1));
+        Assert.True(fog.IsVisible(4, 1));   // the blocking wall itself is seen
+        Assert.False(fog.IsVisible(5, 1));  // hidden behind the wall
+        Assert.False(fog.IsExplored(5, 1));
+
+        fog.Update(7.5f, 1.5f);
+        Assert.True(fog.IsVisible(5, 1));
+        Assert.False(fog.IsVisible(2, 1));  // out of radius / behind wall
+        Assert.True(fog.IsExplored(3, 1));  // remembered
+    }
+
+    [Fact]
+    public void Fog_respects_radius()
+    {
+        var map = new TileMap(20, 3);
+        for (var x = 1; x < 19; x++)
+            map[x, 1] = Tile.Floor;
+        var fog = new FogOfWar(map, 3f);
+        fog.Update(1.5f, 1.5f);
+        Assert.True(fog.IsVisible(4, 1));
+        Assert.False(fog.IsVisible(6, 1));
+    }
+
     private static string Flatten(TileMap m)
     {
         var chars = new char[m.Width * m.Height];
