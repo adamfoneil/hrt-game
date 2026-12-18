@@ -18,6 +18,34 @@ public class MazeGeneratorTests
     }
 
     [Fact]
+    public void About_three_quarters_of_corridors_are_wide_and_widths_vary()
+    {
+        var rng = new Random(1);
+        var sizes = MazeGenerator.RandomSizes(rng, 20000, new MazeOptions());
+        var wide = sizes.Count(s => s >= 2) / (double)sizes.Length;
+        Assert.InRange(wide, 0.73, 0.77);
+        Assert.All(sizes, s => Assert.InRange(s, 1, 3));
+        Assert.Contains(3, sizes);
+    }
+
+    [Fact]
+    public void Wide_corridor_chance_is_configurable()
+    {
+        var sizes = MazeGenerator.RandomSizes(new Random(2), 5000, new MazeOptions { WideCorridorChance = 0 });
+        Assert.All(sizes, s => Assert.Equal(1, s));
+    }
+
+    [Fact]
+    public void Wide_default_mazes_stay_connected_and_deterministic()
+    {
+        for (var seed = 0; seed < 100; seed++)
+            Assert.True(MazeGenerator.Generate(seed).IsFullyConnected(), $"seed {seed}");
+        var a = MazeGenerator.Generate(5);
+        var b = MazeGenerator.Generate(5);
+        Assert.Equal(a.FloorCount, b.FloorCount);
+    }
+
+    [Fact]
     public void Many_random_seeds_are_connected()
     {
         for (var seed = 0; seed < 200; seed++)

@@ -16,6 +16,9 @@ public sealed record MazeOptions
 
     /// <summary>Chance (0..1) that a wall between two already-connected cells is opened, creating loops.</summary>
     public double LoopChance { get; init; } = 0.08;
+
+    /// <summary>Chance (0..1) that a corridor is wide (at least 2 tiles, up to the max); otherwise it uses the minimum width.</summary>
+    public double WideCorridorChance { get; init; } = 0.75;
 }
 
 /// <summary>
@@ -97,13 +100,28 @@ public static class MazeGenerator
             throw new ArgumentException("Maze must have at least one cell in each direction.");
         if (o.MinCorridorWidth < 1 || o.MaxCorridorWidth < o.MinCorridorWidth)
             throw new ArgumentException("Invalid corridor width range.");
+        if (o.WideCorridorChance is < 0 or > 1)
+            throw new ArgumentException("WideCorridorChance must be between 0 and 1.");
     }
 
-    private static int[] RandomSizes(Random rng, int count, MazeOptions o)
+    /// <summary>
+    /// Picks cell sizes: with probability <see cref="MazeOptions.WideCorridorChance"/> a size of at least 2
+    /// (up to the max); otherwise the minimum width. Falls back to the plain range when no wide size exists.
+    /// </summary>
+    public static int[] RandomSizes(Random rng, int count, MazeOptions o)
     {
+        var wideMin = Math.Max(2, o.MinCorridorWidth);
+        var canBeWide = o.MaxCorridorWidth >= wideMin;
         var sizes = new int[count];
         for (var i = 0; i < count; i++)
-            sizes[i] = rng.Next(o.MinCorridorWidth, o.MaxCorridorWidth + 1);
+        {
+            if (!canBeWide)
+                sizes[i] = rng.Next(o.MinCorridorWidth, o.MaxCorridorWidth + 1);
+            else if (rng.NextDouble() < o.WideCorridorChance)
+                sizes[i] = rng.Next(wideMin, o.MaxCorridorWidth + 1);
+            else
+                sizes[i] = o.MinCorridorWidth;
+        }
         return sizes;
     }
 
