@@ -21,6 +21,16 @@ internal class GameCore : Game
     private static readonly Color PlayerColor = new(52, 120, 220);
     private static readonly Color FacingColor = new(220, 40, 40);
 
+    private const int HostageCount = HostageSystem.DefaultHostageCount;
+    private const float ProximityRadius = HostageSystem.DefaultProximityRadius;
+    private const float CompassRadius = 40f;
+
+    private static readonly Color HostageColor = new(240, 190, 40);
+    private static readonly Color HudBackColor = new(0, 0, 0, 160);
+    private static readonly Color HudOffColor = new(70, 70, 70);
+    private static readonly Color HudLitColor = new(40, 220, 80);
+
+    private IReadOnlyList<Hostage> _hostages = Array.Empty<Hostage>();
     private readonly Random _seedSource = new();
     private readonly MazeOptions _options;
     private readonly float _visionRadius;
@@ -115,7 +125,45 @@ internal class GameCore : Game
         context.Circle(ShapeMode.Fill, px, py, radius, PlayerColor);
         context.Circle(ShapeMode.Fill, px + dir.X * radius * 0.65f, py + dir.Y * radius * 0.65f, radius * 0.3f, FacingColor);
 
+        foreach (var h in _hostages)
+        {
+            if (!_fog.IsVisible((int)h.X, (int)h.Y))
+                continue;
+            context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, HostageColor);
+        }
+
+        DrawCompass(context, vw, vh);
+
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, mouse aim, Space/R new map, Esc quit)";
+    }
+
+    /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
+    private void DrawCompass(RenderContext context, int vw, int vh)
+    {
+        var state = HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius);
+        float cx = vw / 2f, cy = vh - CompassRadius - 20;
+
+        context.Circle(ShapeMode.Fill, cx, cy, CompassRadius + 6, HudBackColor);
+
+        // Screen angles (clockwise from +X): east 0, south 90, west 180, north 270.
+        var quadrants = new[]
+        {
+            (CompassDirection.East, 0f), (CompassDirection.South, MathF.PI / 2),
+            (CompassDirection.West, MathF.PI), (CompassDirection.North, 3 * MathF.PI / 2),
+        };
+        const int dots = 9;
+        foreach (var (dir, centre) in quadrants)
+        {
+            var color = state.Direction == dir ? HudLitColor : HudOffColor;
+            for (var i = 0; i < dots; i++)
+            {
+                // Spans 70 degrees of each 90 degree quadrant, leaving a gap between arcs.
+                var a = centre + (i / (dots - 1f) - 0.5f) * (70f * MathF.PI / 180f);
+                context.Circle(ShapeMode.Fill, cx + MathF.Cos(a) * CompassRadius, cy + MathF.Sin(a) * CompassRadius, 5, color);
+            }
+        }
+
+        context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, state.InRange ? HudLitColor : HudOffColor);
     }
 
     /// <summary>Top-left of the viewport in world pixels: follows the player, clamped to the map; centred if the map is smaller than the window.</summary>
@@ -139,6 +187,7 @@ internal class GameCore : Game
         _nextSeed = null;
         _map = MazeGenerator.Generate(_seed, _options);
         _player = Player.SpawnOn(_map);
+        _hostages = HostageSystem.Place(_map, _seed, HostageCount, (int)_player.X, (int)_player.Y);
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
     }
