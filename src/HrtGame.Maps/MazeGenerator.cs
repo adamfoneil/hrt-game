@@ -8,17 +8,14 @@ public sealed record MazeOptions
     /// <summary>Number of maze cells vertically.</summary>
     public int CellsY { get; init; } = 8;
 
-    /// <summary>Smallest cell/corridor width in tiles.</summary>
-    public int MinCorridorWidth { get; init; } = 1;
+    /// <summary>Smallest cell/corridor/door width in tiles (default 2: no passage is narrower).</summary>
+    public int MinCorridorWidth { get; init; } = 2;
 
     /// <summary>Largest cell/corridor width in tiles.</summary>
     public int MaxCorridorWidth { get; init; } = 3;
 
     /// <summary>Chance (0..1) that a wall between two already-connected cells is opened, creating loops.</summary>
     public double LoopChance { get; init; } = 0.08;
-
-    /// <summary>Chance (0..1) that a corridor is wide (at least 2 tiles, up to the max); otherwise it uses the minimum width.</summary>
-    public double WideCorridorChance { get; init; } = 0.75;
 }
 
 /// <summary>
@@ -75,7 +72,7 @@ public static class MazeGenerator
 
             var next = options4[rng.Next(options4.Count)];
             visited[next.Y * nx + next.X] = true;
-            Connect(map, rng, colX, rowY, colW, rowH, x, y, next.X, next.Y);
+            Connect(map, rng, options.MinCorridorWidth, colX, rowY, colW, rowH, x, y, next.X, next.Y);
             stack.Push(next);
         }
 
@@ -84,9 +81,9 @@ public static class MazeGenerator
         for (var cx = 0; cx < nx; cx++)
         {
             if (cx + 1 < nx && rng.NextDouble() < options.LoopChance)
-                Connect(map, rng, colX, rowY, colW, rowH, cx, cy, cx + 1, cy);
+                Connect(map, rng, options.MinCorridorWidth, colX, rowY, colW, rowH, cx, cy, cx + 1, cy);
             if (cy + 1 < ny && rng.NextDouble() < options.LoopChance)
-                Connect(map, rng, colX, rowY, colW, rowH, cx, cy, cx, cy + 1);
+                Connect(map, rng, options.MinCorridorWidth, colX, rowY, colW, rowH, cx, cy, cx, cy + 1);
         }
 
         return map;
@@ -100,28 +97,13 @@ public static class MazeGenerator
             throw new ArgumentException("Maze must have at least one cell in each direction.");
         if (o.MinCorridorWidth < 1 || o.MaxCorridorWidth < o.MinCorridorWidth)
             throw new ArgumentException("Invalid corridor width range.");
-        if (o.WideCorridorChance is < 0 or > 1)
-            throw new ArgumentException("WideCorridorChance must be between 0 and 1.");
     }
 
-    /// <summary>
-    /// Picks cell sizes: with probability <see cref="MazeOptions.WideCorridorChance"/> a size of at least 2
-    /// (up to the max); otherwise the minimum width. Falls back to the plain range when no wide size exists.
-    /// </summary>
     public static int[] RandomSizes(Random rng, int count, MazeOptions o)
     {
-        var wideMin = Math.Max(2, o.MinCorridorWidth);
-        var canBeWide = o.MaxCorridorWidth >= wideMin;
         var sizes = new int[count];
         for (var i = 0; i < count; i++)
-        {
-            if (!canBeWide)
-                sizes[i] = rng.Next(o.MinCorridorWidth, o.MaxCorridorWidth + 1);
-            else if (rng.NextDouble() < o.WideCorridorChance)
-                sizes[i] = rng.Next(wideMin, o.MaxCorridorWidth + 1);
-            else
-                sizes[i] = o.MinCorridorWidth;
-        }
+            sizes[i] = rng.Next(o.MinCorridorWidth, o.MaxCorridorWidth + 1);
         return sizes;
     }
 
@@ -146,7 +128,7 @@ public static class MazeGenerator
             map[i, j] = Tile.Floor;
     }
 
-    private static void Connect(TileMap map, Random rng, int[] colX, int[] rowY, int[] colW, int[] rowH,
+    private static void Connect(TileMap map, Random rng, int minWidth, int[] colX, int[] rowY, int[] colW, int[] rowH,
         int ax, int ay, int bx, int by)
     {
         if (ax != bx)
@@ -154,7 +136,7 @@ public static class MazeGenerator
             // Horizontal neighbours: open a door of random thickness in the wall between them.
             var left = Math.Min(ax, bx);
             var span = rowH[ay];
-            var width = rng.Next(1, span + 1);
+            var width = rng.Next(minWidth, span + 1);
             var y = rowY[ay] + rng.Next(span - width + 1);
             Fill(map, colX[left] + colW[left], y, 1, width);
         }
@@ -162,7 +144,7 @@ public static class MazeGenerator
         {
             var top = Math.Min(ay, by);
             var span = colW[ax];
-            var width = rng.Next(1, span + 1);
+            var width = rng.Next(minWidth, span + 1);
             var x = colX[ax] + rng.Next(span - width + 1);
             Fill(map, x, rowY[top] + rowH[top], width, 1);
         }

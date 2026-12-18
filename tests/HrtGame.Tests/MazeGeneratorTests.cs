@@ -18,31 +18,44 @@ public class MazeGeneratorTests
     }
 
     [Fact]
-    public void About_three_quarters_of_corridors_are_wide_and_widths_vary()
+    public void No_passage_is_narrower_than_the_minimum_width()
     {
-        var rng = new Random(1);
-        var sizes = MazeGenerator.RandomSizes(rng, 20000, new MazeOptions());
-        var wide = sizes.Count(s => s >= 2) / (double)sizes.Length;
-        Assert.InRange(wide, 0.73, 0.77);
-        Assert.All(sizes, s => Assert.InRange(s, 1, 3));
+        // With a 2-tile minimum every floor tile must belong to a 2x2 block of floor.
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var map = MazeGenerator.Generate(seed);
+            Assert.True(map.IsFullyConnected(), $"seed {seed}");
+            for (var y = 0; y < map.Height; y++)
+            for (var x = 0; x < map.Width; x++)
+            {
+                if (!map.IsFloor(x, y))
+                    continue;
+                var inBlock = false;
+                for (var oy = -1; oy <= 0 && !inBlock; oy++)
+                for (var ox = -1; ox <= 0 && !inBlock; ox++)
+                    inBlock = map.IsFloor(x + ox, y + oy) && map.IsFloor(x + ox + 1, y + oy)
+                        && map.IsFloor(x + ox, y + oy + 1) && map.IsFloor(x + ox + 1, y + oy + 1);
+                Assert.True(inBlock, $"narrow passage at {x},{y} seed {seed}");
+            }
+        }
+    }
+
+    [Fact]
+    public void Corridor_widths_stay_within_configured_range_and_vary()
+    {
+        var sizes = MazeGenerator.RandomSizes(new Random(1), 5000, new MazeOptions());
+        Assert.All(sizes, s => Assert.InRange(s, 2, 3));
+        Assert.Contains(2, sizes);
         Assert.Contains(3, sizes);
     }
 
     [Fact]
-    public void Wide_corridor_chance_is_configurable()
+    public void Same_seed_is_deterministic_with_default_widths()
     {
-        var sizes = MazeGenerator.RandomSizes(new Random(2), 5000, new MazeOptions { WideCorridorChance = 0 });
-        Assert.All(sizes, s => Assert.Equal(1, s));
-    }
-
-    [Fact]
-    public void Wide_default_mazes_stay_connected_and_deterministic()
-    {
-        for (var seed = 0; seed < 100; seed++)
-            Assert.True(MazeGenerator.Generate(seed).IsFullyConnected(), $"seed {seed}");
         var a = MazeGenerator.Generate(5);
         var b = MazeGenerator.Generate(5);
         Assert.Equal(a.FloorCount, b.FloorCount);
+        Assert.Equal(a.Width, b.Width);
     }
 
     [Fact]
