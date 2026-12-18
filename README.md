@@ -1,2 +1,36 @@
 # hrt-game
-A top-down 2D hostage rescue game inspired by Rainbow Six/Ghost Recon, but with very simple graphics
+A top-down 2D hostage rescue game inspired by Rainbow Six/Ghost Recon, but with very simple graphics.
+
+Built with .NET 8 and the [Chroma](https://github.com/Chroma-2D/Chroma) 2D framework (NuGet package `Chroma`).
+
+## Features
+- Random maze generation with varying corridor widths (1–3 tiles), always fully connected, optional seed for reproducibility.
+- Player with WASD movement, mouse-aimed facing (circle avatar with a red directional pip), and wall collision.
+
+## Layout
+- `src/HrtGame` – Chroma game (window + rendering)
+- `src/HrtGame.Maps` – maze generator, tile map, player (framework-independent)
+- `tests/HrtGame.Tests` – xUnit tests (connectivity, determinism, collision)
+
+## Build, test, run
+Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download) or newer.
+
+```
+dotnet build
+dotnet test
+dotnet run --project src/HrtGame            # random map
+dotnet run --project src/HrtGame -- 12345   # reproducible map for seed 12345
+dotnet run --project src/HrtGame -- 12345 40 30   # seed, then maze size in cells (large levels scroll)
+```
+
+The camera follows the player and is clamped to the level bounds; levels smaller than the window are centred.
+
+## Controls
+| Key | Action |
+|---|---|
+| W / A / S / D | Move |
+| Mouse | Aim / face |
+| Space or R | Generate a new map |
+| Esc | Quit |
+
+The current seed is shown in the window title.
