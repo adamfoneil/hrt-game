@@ -6,7 +6,7 @@ Built with .NET 11 and the [Chroma](https://github.com/Chroma-2D/Chroma) 2D fram
 ## Features
 - Random maze generation with varying corridor widths (1–3 tiles), always fully connected, optional seed for reproducibility.
 - Player with WASD movement, mouse-aimed facing (circle avatar with a red directional pip), and wall collision.
-- Hostages placed on random floor tiles (reproducible per map seed, never on the player's start tile). The count is a constant (`HostageSystem.DefaultHostageCount`, currently 1). Hostages are only drawn while visible (fog of war).
+- Hostages placed on random floor tiles (reproducible per map seed, never on the player's start tile). The count is a constant (`HostageSystem.DefaultHostageCount`, currently 1). Hostages are drawn as green circles, only while visible (fog of war).
 - Compass HUD at bottom centre (screen space): a ring of four arcs (N/E/S/W). The arc toward the nearest hostage lights green, chosen by the dominant axis of the offset. The centre circle lights green when a hostage is within 10 tiles (`HostageSystem.DefaultProximityRadius`).
 
 ## Layout

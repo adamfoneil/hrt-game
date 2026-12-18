@@ -25,7 +25,7 @@ internal class GameCore : Game
     private const float ProximityRadius = HostageSystem.DefaultProximityRadius;
     private const float CompassRadius = 40f;
 
-    private static readonly Color HostageColor = new(240, 190, 40);
+    private static readonly Color HostageColor = new(30, 200, 70);
     private static readonly Color HudBackColor = new(0, 0, 0, 160);
     private static readonly Color HudOffColor = new(70, 70, 70);
     private static readonly Color HudLitColor = new(40, 220, 80);
