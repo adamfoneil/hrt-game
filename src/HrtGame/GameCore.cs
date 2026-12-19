@@ -29,6 +29,9 @@ internal class GameCore : Game
     private static readonly Color ExitColor = new(40, 110, 255);
     private static readonly Color CapturedColor = new(235, 40, 40);
     private bool _showHostages;
+    private int _round = 1;
+    private int _wins;
+    private int _losses;
     private LevelExit _exit;
     private static readonly Color HudBackColor = new(0, 0, 0, 160);
     private static readonly Color HudOffColor = new(70, 70, 70);
@@ -132,7 +135,7 @@ internal class GameCore : Game
             h.TryRescue(_player.X, _player.Y);
             if (h.IsFollowing)
             {
-                if (_exit.Contains(_player.X, _player.Y))
+                if (AllRescued && _exit.Contains(_player.X, _player.Y))
                     h.Rush(_player.X, _player.Y, _exit.CentreX, _exit.CentreY, delta);
                 else
                     h.Follow(_player.X, _player.Y, delta);
@@ -140,8 +143,16 @@ internal class GameCore : Game
             else
                 h.UpdateAutonomous(_map, _enemies, _enemyOptions, _stealthOptions, _exit, delta);
         }
-        if (_hostages.Any(h => h.ReachedExit) || _hostages.Any(h => h.IsFollowing && _exit.Contains(h.X, h.Y)))
+        if (_hostages.Any(h => h.ReachedExit))
         {
+            _losses++;
+            Regenerate();
+            return;
+        }
+        if (AllRescued && _hostages.All(h => _exit.Contains(h.X, h.Y)))
+        {
+            _wins++;
+            _round++;
             Regenerate();
             return;
         }
@@ -198,6 +209,7 @@ internal class GameCore : Game
         DrawEnemies(context, cam);
         DrawCompass(context, vw, vh);
         DrawAwarenessBar(context, vw, vh);
+        DrawCounters(context, vh);
         if (_showDashboard)
             DrawDashboard(context, vw);
 
@@ -207,10 +219,10 @@ internal class GameCore : Game
     /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
     private void DrawCompass(RenderContext context, int vw, int vh)
     {
-        var state = HasHostage || HasCapturedHostage
-            ? ExitCompass()
-            : HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius);
-        var litColor = HasHostage ? ExitColor : HasCapturedHostage ? CapturedColor : HudLitColor;
+        var state = _hostages.Any(h => !h.IsFollowing && !h.IsCaptured)
+            ? HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius)
+            : ExitCompass();
+        var litColor = _hostages.Any(h => !h.IsFollowing && !h.IsCaptured) ? HudLitColor : HasCapturedHostage ? CapturedColor : ExitColor;
         float cx = vw / 2f, cy = vh - CompassRadius - 20;
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius + 6, HudBackColor);
@@ -404,8 +416,30 @@ internal class GameCore : Game
         }
     }
 
-    private bool HasHostage => _hostages.Any(h => h.IsFollowing);
+    private bool AllRescued => _hostages.Count > 0 && _hostages.All(h => h.IsFollowing);
     private bool HasCapturedHostage => _hostages.Any(h => h.IsCaptured);
+
+    private int HostageTotal => HostageCount + _round - 1;
+    private int ExtraEnemies => (_round - 1) / 2;
+
+    private void DrawCounters(RenderContext context, int vh)
+    {
+        var found = _hostages.Count(h => h.IsFollowing);
+        var lines = new[]
+        {
+            $"Hostages: {found}/{_hostages.Count}",
+            $"Guards: {_enemies.Count}",
+        };
+        context.Rectangle(ShapeMode.Fill, 6, vh - 54, 150, 48, HudBackColor);
+        for (var i = 0; i < lines.Length; i++)
+            context.DrawString(lines[i], 12, vh - 48 + i * 20, Color.White);
+
+        var score = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
+        var sx = Window.Size.Width - 156;
+        context.Rectangle(ShapeMode.Fill, sx, vh - 54, 150, 48, HudBackColor);
+        for (var i = 0; i < score.Length; i++)
+            context.DrawString(score[i], sx + 6, vh - 48 + i * 20, Color.White);
+    }
 
     private void Regenerate()
     {
@@ -414,8 +448,8 @@ internal class GameCore : Game
         _map = MazeGenerator.Generate(_seed, _options);
         _player = Player.SpawnRandom(_map, _seed);
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
-        _hostages = HostageSystem.Place(_map, _seed, HostageCount, (int)_player.X, (int)_player.Y);
-        _enemies = EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y);
+        _hostages = HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
+        _enemies = EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies);
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
     }
