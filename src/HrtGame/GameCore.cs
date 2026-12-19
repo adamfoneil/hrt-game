@@ -126,9 +126,12 @@ internal class GameCore : Game
         foreach (var h in _hostages)
         {
             h.TryRescue(_player.X, _player.Y);
-            h.Follow(_player.X, _player.Y, delta);
+            if (_exit.Contains(_player.X, _player.Y))
+                h.Rush(_player.X, _player.Y, _exit.CentreX, _exit.CentreY, delta);
+            else
+                h.Follow(_player.X, _player.Y, delta);
         }
-        if (HasHostage && _exit.Contains(_player.X, _player.Y))
+        if (_hostages.Any(h => h.IsFollowing && _exit.Contains(h.X, h.Y)))
         {
             Regenerate();
             return;
@@ -165,8 +168,8 @@ internal class GameCore : Game
             context.Rectangle(ShapeMode.Fill, x * TileSize - cam.X, y * TileSize - cam.Y, TileSize, TileSize, color);
         }
 
-        // The exit is always visible, even in unexplored fog, so the player can plan an escape.
-        if (_exit.X >= x0 && _exit.X <= x1 && _exit.Y >= y0 && _exit.Y <= y1)
+        // Like hostages, the exit is only drawn while it is in the player's line of sight.
+        if (_fog.IsVisible(_exit.X, _exit.Y))
             context.Rectangle(ShapeMode.Fill, _exit.X * TileSize - cam.X, _exit.Y * TileSize - cam.Y, TileSize, TileSize, ExitColor);
 
         var px = _player.X * TileSize - cam.X;

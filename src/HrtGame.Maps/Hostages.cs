@@ -84,7 +84,41 @@ public sealed class Hostage
         if (_paused)
             return;
 
-        var remaining = Speed * delta;
+        Advance(Speed * delta);
+    }
+
+    /// <summary>
+    /// Player is on the exit: ignore reaction delays and stops, retrace the player's trail,
+    /// then head for the exit tile centre.
+    /// </summary>
+    public void Rush(float playerX, float playerY, float exitX, float exitY, float delta)
+    {
+        if (!IsFollowing)
+            return;
+
+        var last = _trail.Count > 0 ? _trail[^1] : (X, Y);
+        if (Dist(last.Item1, last.Item2, playerX, playerY) >= TrailSpacing)
+            _trail.Add((playerX, playerY));
+
+        var left = Advance(Speed * delta);
+        if (left > 0)
+        {
+            var d = Dist(X, Y, exitX, exitY);
+            if (d <= left)
+            {
+                X = exitX;
+                Y = exitY;
+            }
+            else
+            {
+                X += (exitX - X) / d * left;
+                Y += (exitY - Y) / d * left;
+            }
+        }
+    }
+
+    private float Advance(float remaining)
+    {
         while (remaining > 0 && _trail.Count > 0)
         {
             var (tx, ty) = _trail[0];
@@ -103,6 +137,7 @@ public sealed class Hostage
                 remaining = 0;
             }
         }
+        return remaining;
     }
 
     private float Range(float min, float max) => min + (float)_rng.NextDouble() * (max - min);
