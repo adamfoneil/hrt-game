@@ -224,7 +224,43 @@ internal class GameCore : Game
             }
         }
 
+        DrawHostileIndicator(context, cx, cy);
+
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, state.InRange ? litColor : HudOffColor);
+    }
+
+    /// <summary>Middle ring of the compass: lights the quadrant of the nearest enemy, yellow (far) to red (close).</summary>
+    private void DrawHostileIndicator(RenderContext context, float cx, float cy)
+    {
+        const float maxRange = 12f; // tiles; enemies farther than this aren't detected, at this distance the indicator is yellow
+        Enemy? nearest = null;
+        var best = float.MaxValue;
+        foreach (var e in _enemies)
+        {
+            var d = (e.X - _player.X) * (e.X - _player.X) + (e.Y - _player.Y) * (e.Y - _player.Y);
+            if (d < best) { best = d; nearest = e; }
+        }
+
+        var detected = nearest is not null && best <= maxRange * maxRange;
+        var direction = !detected ? (CompassDirection?)null : HostageSystem.QuadrantFor(nearest.X - _player.X, nearest.Y - _player.Y);
+        var t = Math.Clamp(MathF.Sqrt(best) / maxRange, 0f, 1f);
+        var hostileColor = new Color(255, (int)(220 * t), 0);
+
+        var quadrants = new[]
+        {
+            (CompassDirection.East, 0f), (CompassDirection.South, MathF.PI / 2),
+            (CompassDirection.West, MathF.PI), (CompassDirection.North, 3 * MathF.PI / 2),
+        };
+        const int dots = 7;
+        foreach (var (dir, centre) in quadrants)
+        {
+            var color = direction == dir ? hostileColor : HudOffColor;
+            for (var i = 0; i < dots; i++)
+            {
+                var a = centre + (i / (dots - 1f) - 0.5f) * (70f * MathF.PI / 180f);
+                context.Circle(ShapeMode.Fill, cx + MathF.Cos(a) * CompassRadius * 0.7f, cy + MathF.Sin(a) * CompassRadius * 0.7f, 3, color);
+            }
+        }
     }
 
     private CompassState ExitCompass()
