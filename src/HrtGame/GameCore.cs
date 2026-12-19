@@ -30,6 +30,14 @@ internal class GameCore : Game
     private static readonly Color CapturedColor = new(235, 40, 40);
     private bool _showHostages;
     private int _round = 1;
+    private int _extraHostages;
+    private int _extraGuards;
+    private bool _dialogOpen;
+    private bool _lastWon;
+    private bool _guardIncreaseDue;
+    private bool _addHostage = true;
+    private bool _addGuard = true;
+    private Rectangle _hostageBox, _guardBox, _startBox;
     private int _wins;
     private int _losses;
     private LevelExit _exit;
@@ -91,6 +99,19 @@ internal class GameCore : Game
 
     protected override void KeyPressed(KeyEventArgs e)
     {
+        if (_dialogOpen)
+        {
+            if (e.KeyCode == KeyCode.H && _lastWon)
+                _addHostage = !_addHostage;
+            else if (e.KeyCode == KeyCode.G && _lastWon && _guardIncreaseDue)
+                _addGuard = !_addGuard;
+            else if (e.KeyCode == KeyCode.Return || e.KeyCode == KeyCode.Space)
+                StartNextRound();
+            else if (e.KeyCode == KeyCode.Escape)
+                Quit();
+            return;
+        }
+
         if (e.KeyCode == KeyCode.F11)
         {
             if (Window.IsBorderlessFullScreen)
@@ -116,6 +137,19 @@ internal class GameCore : Game
             TryPing();
         else if (e.KeyCode == KeyCode.Escape)
             Quit();
+    }
+
+    protected override void MousePressed(MouseButtonEventArgs e)
+    {
+        if (!_dialogOpen || e.Button != MouseButton.Left)
+            return;
+        var p = e.Position;
+        if (_hostageBox.Contains((int)p.X, (int)p.Y) && _lastWon)
+            _addHostage = !_addHostage;
+        else if (_guardBox.Contains((int)p.X, (int)p.Y) && _lastWon && _guardIncreaseDue)
+            _addGuard = !_addGuard;
+        else if (_startBox.Contains((int)p.X, (int)p.Y))
+            StartNextRound();
     }
 
     private void TryPing()
@@ -161,6 +195,9 @@ internal class GameCore : Game
 
     protected override void Update(float delta)
     {
+        if (_dialogOpen)
+            return;
+
         _stealth = Keyboard.IsKeyDown(KeyCode.LeftShift) || Keyboard.IsKeyDown(KeyCode.RightShift);
         var speed = _stealth ? _stealthOptions.StealthSpeed : _stealthOptions.DynamicSpeed;
         float dx = 0, dy = 0;
@@ -201,14 +238,13 @@ internal class GameCore : Game
         if (_hostages.Any(h => h.ReachedExit))
         {
             _losses++;
-            Regenerate();
+            OpenRoundDialog(false);
             return;
         }
         if (AllRescued && _hostages.All(h => _exit.Contains(h.X, h.Y)))
         {
             _wins++;
-            _round++;
-            Regenerate();
+            OpenRoundDialog(true);
             return;
         }
 
@@ -269,6 +305,8 @@ internal class GameCore : Game
         DrawCompass(context, vw, vh);
         DrawAwarenessBar(context, vw, vh);
         DrawCounters(context, vh);
+        if (_dialogOpen)
+            DrawRoundDialog(context, vw, vh);
 
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still 6s), mouse aim, Space/R new map, Esc quit)";
     }
@@ -467,8 +505,8 @@ internal class GameCore : Game
     private bool AllRescued => _hostages.Count > 0 && _hostages.All(h => h.IsFollowing);
     private bool HasCapturedHostage => _hostages.Any(h => h.IsCaptured);
 
-    private int HostageTotal => HostageCount + _round - 1;
-    private int ExtraEnemies => (_round - 1) / 2;
+    private int HostageTotal =>     HostageCount + _extraHostages;
+        private int ExtraEnemies => _extraGuards;
 
     private void DrawCounters(RenderContext context, int vh)
     {
@@ -489,6 +527,68 @@ internal class GameCore : Game
             context.DrawString(score[i], sx + 6, vh - 48 + i * 20, Color.White);
     }
 
+    private void OpenRoundDialog(bool won)
+    {
+        _lastWon = won;
+        // Guards grow every second round, matching the original (round - 1) / 2 rule.
+        _guardIncreaseDue = won && _round / 2 > (_round - 1) / 2;
+        _addHostage = true;
+        _addGuard = true;
+        _dialogOpen = true;
+    }
+
+    private void StartNextRound()
+    {
+        if (_lastWon)
+        {
+            _round++;
+            if (_addHostage) _extraHostages++;
+            if (_guardIncreaseDue && _addGuard) _extraGuards++;
+        }
+        _dialogOpen = false;
+        Regenerate();
+    }
+
+    private void DrawRoundDialog(RenderContext context, int vw, int vh)
+    {
+        context.Rectangle(ShapeMode.Fill, 0, 0, vw, vh, new Color(0, 0, 0, 170));
+        const int w = 560, h = 250;
+        var x = (vw - w) / 2;
+        var y = (vh - h) / 2;
+        context.Rectangle(ShapeMode.Fill, x, y, w, h, new Color(20, 20, 30, 240));
+        context.Rectangle(ShapeMode.Stroke, x, y, w, h, Color.White);
+        context.DrawString(_lastWon ? $"Round {_round} won!" : "Round lost", x + 20, y + 16, Color.White);
+
+        _hostageBox = _guardBox = Rectangle.Empty;
+        if (_lastWon)
+        {
+            _hostageBox = new Rectangle(x + 20, y + 60, w - 40, 36);
+            DrawToggle(context, _hostageBox, true, _addHostage, "H",
+                $"Hostages: {HostageTotal} -> {HostageTotal + (_addHostage ? 1 : 0)}");
+            _guardBox = new Rectangle(x + 20, y + 106, w - 40, 36);
+            DrawToggle(context, _guardBox, _guardIncreaseDue, _addGuard, "G",
+                _guardIncreaseDue
+                    ? $"Guards: {_enemies.Count} -> {_enemies.Count + (_addGuard ? 1 : 0)}"
+                    : $"Guards: {_enemies.Count} (no increase this round)");
+            context.DrawString("Checked = add one more (click or press the key to toggle)", x + 20, y + 150, Color.Gray);
+        }
+        else
+            context.DrawString($"Hostages: {HostageTotal}   Guards: {_enemies.Count}", x + 20, y + 60, Color.White);
+
+        _startBox = new Rectangle(x + w - 240, y + h - 56, 220, 40);
+        context.Rectangle(ShapeMode.Fill, _startBox.X, _startBox.Y, _startBox.Width, _startBox.Height, new Color(40, 130, 60));
+        context.DrawString("Start (Enter / Space)", _startBox.X + 14, _startBox.Y + 10, Color.White);
+    }
+
+    private static void DrawToggle(RenderContext context, Rectangle r, bool enabled, bool on, string key, string text)
+    {
+        var fg = enabled ? Color.White : Color.Gray;
+        context.Rectangle(ShapeMode.Fill, r.X, r.Y, r.Width, r.Height, new Color(50, 50, 70));
+        context.Rectangle(ShapeMode.Stroke, r.X + 8, r.Y + 7, 22, 22, fg);
+        if (enabled && on)
+            context.Rectangle(ShapeMode.Fill, r.X + 12, r.Y + 11, 14, 14, new Color(80, 220, 110));
+        context.DrawString(enabled ? $"[{key}] {text}" : text, r.X + 42, r.Y + 8, fg);
+    }
     private void Regenerate()
     {
         _seed = _nextSeed ?? _seedSource.Next();
