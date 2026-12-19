@@ -50,9 +50,9 @@ public sealed class Hostage
     }
 
     /// <summary>
-    /// Autonomous behaviour while nobody has rescued it: sneaks between random spots at stealth speed,
+    /// Autonomous behaviour while nobody has rescued it: sneaks between random spots at a reduced stealth speed,
     /// pausing when a move would enter an enemy's (slightly widened) awareness area. If an enemy
-    /// sees it, it is captured and walked to the exit.
+    /// touches it, it is captured and walked to the exit.
     /// </summary>
     public void UpdateAutonomous(TileMap map, IReadOnlyList<Enemy> enemies, EnemyOptions options,
         PlayerStealthOptions stealth, LevelExit exit, float delta)
@@ -73,7 +73,9 @@ public sealed class Hostage
 
         foreach (var e in enemies)
         {
-            if (!e.Detects(map, X, Y, options, scale))
+            var dx = e.X - X;
+            var dy = e.Y - Y;
+            if (dx * dx + dy * dy > TouchDistance * TouchDistance)
                 continue;
             IsCaptured = true;
             _path.Clear();
