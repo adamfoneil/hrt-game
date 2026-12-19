@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Numerics;
 using Chroma;
+using Chroma.Audio.Sources;
 using Chroma.ContentManagement;
 using Chroma.Graphics;
 using Chroma.Input;
@@ -66,6 +67,37 @@ internal class GameCore : Game
     private float[] _enemyRevealUntil = Array.Empty<float>();
     private float[] _hostageRevealUntil = Array.Empty<float>();
 
+    private const float FireInterval = 0.25f;
+    private const float TargetLifetime = 4f;
+    private const int MaxTargets = 4;
+    private const float MaxShotRange = 30f; // tiles
+    private static readonly Color TargetColor = new(240, 240, 240);
+    private static readonly Color TargetRingColor = new(220, 40, 40);
+    private static readonly Color ReticleColor = new(255, 255, 255, 230);
+    private static readonly Color TracerColor = new(255, 230, 120, 220);
+
+    private sealed class RangeTarget
+    {
+        public int X, Y;
+        public float ExpiresAt;
+    }
+
+    private AudioClip _playerShot = null!;
+    private AudioClip _guardShot = null!;
+    private bool _menuOpen = true;
+    private bool _rangeMode;
+    private Rectangle _normalBox, _rangeBox;
+    private readonly List<RangeTarget> _targets = new();
+    private readonly Random _rangeRng = new();
+    private float _nextTargetAt;
+    private float _nextFireAt;
+    private int _shots;
+    private int _targetHits;
+    private int _targetMisses;
+    private Vector2? _tracerEnd;
+    private float _tracerUntil;
+    private bool[] _wasEngaging = Array.Empty<bool>();
+
     private readonly PlayerStealthOptions _stealthOptions = new();
     private EnemyOptions _enemyOptions = EnemyOptions.For(Difficulty.Normal);
     private Difficulty _difficulty = Difficulty.Normal;
@@ -94,11 +126,24 @@ internal class GameCore : Game
     protected override void Initialize(IContentProvider content)
     {
         Window.Mode.SetWindowed(1280, 800, true);
+        _playerShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "rifle1-burst.wav"));
+        _guardShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "rifle2-burst.wav"));
         Regenerate();
     }
 
     protected override void KeyPressed(KeyEventArgs e)
     {
+        if (_menuOpen)
+        {
+            if (e.KeyCode == KeyCode.Alpha1 || e.KeyCode == KeyCode.Return || e.KeyCode == KeyCode.Space)
+                StartGame(false);
+            else if (e.KeyCode == KeyCode.Alpha2)
+                StartGame(true);
+            else if (e.KeyCode == KeyCode.Escape)
+                Quit();
+            return;
+        }
+
         if (_dialogOpen)
         {
             if (e.KeyCode == KeyCode.H && _lastWon)
@@ -135,15 +180,30 @@ internal class GameCore : Game
         }
         else if (e.KeyCode == KeyCode.Grave)
             TryPing();
+        else if (e.KeyCode == KeyCode.M)
+            _menuOpen = true;
         else if (e.KeyCode == KeyCode.Escape)
             Quit();
     }
 
     protected override void MousePressed(MouseButtonEventArgs e)
     {
-        if (!_dialogOpen || e.Button != MouseButton.Left)
+        if (e.Button != MouseButton.Left)
             return;
         var p = e.Position;
+        if (_menuOpen)
+        {
+            if (_normalBox.Contains((int)p.X, (int)p.Y))
+                StartGame(false);
+            else if (_rangeBox.Contains((int)p.X, (int)p.Y))
+                StartGame(true);
+            return;
+        }
+        if (!_dialogOpen)
+        {
+            Fire();
+            return;
+        }
         if (_hostageBox.Contains((int)p.X, (int)p.Y) && _lastWon)
             _addHostage = !_addHostage;
         else if (_guardBox.Contains((int)p.X, (int)p.Y) && _lastWon && _guardIncreaseDue)
@@ -195,7 +255,7 @@ internal class GameCore : Game
 
     protected override void Update(float delta)
     {
-        if (_dialogOpen)
+        if (_menuOpen || _dialogOpen)
             return;
 
         _stealth = Keyboard.IsKeyDown(KeyCode.LeftShift) || Keyboard.IsKeyDown(KeyCode.RightShift);
@@ -251,6 +311,98 @@ internal class GameCore : Game
         var scale = _stealthOptions.DetectScale(_stealth);
         foreach (var enemy in _enemies)
             enemy.Update(_map, _player.X, _player.Y, scale, _enemyOptions, delta);
+        UpdateGuardShots();
+        UpdateTargets();
+    }
+
+    private void StartGame(bool range)
+    {
+        _rangeMode = range;
+        _menuOpen = false;
+        _dialogOpen = false;
+        _shots = _targetHits = _targetMisses = 0;
+        Regenerate();
+    }
+
+    /// <summary>Guards fire (rifle2) on the frame they start engaging, if they are near enough to be heard.</summary>
+    private void UpdateGuardShots()
+    {
+        if (_wasEngaging.Length != _enemies.Count)
+            _wasEngaging = new bool[_enemies.Count];
+        for (var i = 0; i < _enemies.Count; i++)
+        {
+            var engaging = _enemies[i].State == EnemyState.Engaging;
+            if (engaging && !_wasEngaging[i] && Dist(_enemies[i].X, _enemies[i].Y) <= PingMaxRadius)
+                PlayShot(_guardShot);
+            _wasEngaging[i] = engaging;
+        }
+    }
+
+    private static void PlayShot(AudioClip clip)
+    {
+        clip.Stop();
+        clip.Rewind();
+        clip.Play();
+    }
+
+    private void Fire()
+    {
+        if (_clock < _nextFireAt)
+            return;
+        _nextFireAt = _clock + FireInterval;
+        _shots++;
+        PlayShot(_playerShot);
+
+        var dx = MathF.Cos(_player.Facing);
+        var dy = MathF.Sin(_player.Facing);
+        float x = _player.X, y = _player.Y;
+        RangeTarget? hit = null;
+        for (var d = 0f; d < MaxShotRange && hit is null; d += 0.05f)
+        {
+            x = _player.X + dx * d;
+            y = _player.Y + dy * d;
+            var tx = (int)MathF.Floor(x);
+            var ty = (int)MathF.Floor(y);
+            if (!_map.InBounds(tx, ty) || !_map.IsFloor(tx, ty))
+                break;
+            hit = _targets.FirstOrDefault(t => t.X == tx && t.Y == ty);
+        }
+
+        _tracerEnd = new Vector2(x, y);
+        _tracerUntil = _clock + 0.06f;
+        if (!_rangeMode)
+            return;
+        if (hit is not null)
+        {
+            _targets.Remove(hit);
+            _targetHits++;
+        }
+        else
+            _targetMisses++;
+    }
+
+    /// <summary>Pops targets up on random visible floor tiles near the player every few seconds.</summary>
+    private void UpdateTargets()
+    {
+        if (!_rangeMode)
+            return;
+        _targets.RemoveAll(t => t.ExpiresAt <= _clock);
+        if (_clock < _nextTargetAt || _targets.Count >= MaxTargets)
+            return;
+        _nextTargetAt = _clock + 1.5f + (float)_rangeRng.NextDouble() * 2f;
+        for (var attempt = 0; attempt < 40; attempt++)
+        {
+            var tx = (int)_player.X + _rangeRng.Next(-8, 9);
+            var ty = (int)_player.Y + _rangeRng.Next(-8, 9);
+            if (!_map.InBounds(tx, ty) || !_map.IsFloor(tx, ty) || !_fog.IsVisible(tx, ty))
+                continue;
+            var ddx = tx + 0.5f - _player.X;
+            var ddy = ty + 0.5f - _player.Y;
+            if (ddx * ddx + ddy * ddy < 9 || _targets.Any(t => t.X == tx && t.Y == ty))
+                continue;
+            _targets.Add(new RangeTarget { X = tx, Y = ty, ExpiresAt = _clock + TargetLifetime });
+            return;
+        }
     }
 
     protected override void Draw(RenderContext context)
@@ -302,11 +454,28 @@ internal class GameCore : Game
         }
 
         DrawEnemies(context, cam);
-        DrawCompass(context, vw, vh);
+        foreach (var t in _targets)
+        {
+            var tx = t.X * TileSize - cam.X;
+            var ty = t.Y * TileSize - cam.Y;
+            if (!_fog.IsVisible(t.X, t.Y))
+                continue;
+            var c = new Vector2(tx + TileSize / 2f, ty + TileSize / 2f);
+            context.Circle(ShapeMode.Fill, c.X, c.Y, TileSize * 0.45f, TargetColor);
+            context.Circle(ShapeMode.Fill, c.X, c.Y, TileSize * 0.3f, TargetRingColor);
+            context.Circle(ShapeMode.Fill, c.X, c.Y, TileSize * 0.12f, TargetColor);
+        }
+        if (_tracerEnd is { } end && _clock < _tracerUntil)
+            context.Line(px, py, end.X * TileSize - cam.X, end.Y * TileSize - cam.Y, TracerColor);
+        if (!_rangeMode)
+            DrawCompass(context, vw, vh);
         DrawAwarenessBar(context, vw, vh);
         DrawCounters(context, vh);
         if (_dialogOpen)
             DrawRoundDialog(context, vw, vh);
+        if (_menuOpen)
+            DrawStartMenu(context, vw, vh);
+        DrawReticle(context);
 
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still 6s), mouse aim, Space/R new map, Esc quit)";
     }
@@ -508,17 +677,48 @@ internal class GameCore : Game
     private int HostageTotal =>     HostageCount + _extraHostages;
         private int ExtraEnemies => _extraGuards;
 
+    private void DrawReticle(RenderContext context)
+    {
+        var m = Mouse.GetPosition();
+        const float r = 10, gap = 4, len = 8;
+        DrawRing(context, m.X, m.Y, r, ReticleColor);
+        context.Line(m.X - r - len, m.Y, m.X - gap, m.Y, ReticleColor);
+        context.Line(m.X + gap, m.Y, m.X + r + len, m.Y, ReticleColor);
+        context.Line(m.X, m.Y - r - len, m.X, m.Y - gap, ReticleColor);
+        context.Line(m.X, m.Y + gap, m.X, m.Y + r + len, ReticleColor);
+    }
+
+    private void DrawStartMenu(RenderContext context, int vw, int vh)
+    {
+        context.Rectangle(ShapeMode.Fill, 0, 0, vw, vh, new Color(0, 0, 0, 200));
+        const int w = 560, h = 230;
+        var x = (vw - w) / 2;
+        var y = (vh - h) / 2;
+        context.Rectangle(ShapeMode.Fill, x, y, w, h, new Color(20, 20, 30, 240));
+        context.Rectangle(ShapeMode.Stroke, x, y, w, h, Color.White);
+        context.DrawString("HRT", x + 20, y + 16, Color.White);
+
+        _normalBox = new Rectangle(x + 20, y + 60, w - 40, 44);
+        _rangeBox = new Rectangle(x + 20, y + 116, w - 40, 44);
+        context.Rectangle(ShapeMode.Fill, _normalBox.X, _normalBox.Y, _normalBox.Width, _normalBox.Height, new Color(40, 130, 60));
+        context.DrawString("[1] Normal game (Enter / Space)", _normalBox.X + 14, _normalBox.Y + 12, Color.White);
+        context.Rectangle(ShapeMode.Fill, _rangeBox.X, _rangeBox.Y, _rangeBox.Width, _rangeBox.Height, new Color(50, 50, 70));
+        context.DrawString("[2] Shooting range (no guards or hostages)", _rangeBox.X + 14, _rangeBox.Y + 12, Color.White);
+        context.DrawString("Press M during play to return here. Esc quits.", x + 20, y + 180, Color.Gray);
+    }
+
     private void DrawCounters(RenderContext context, int vh)
     {
         var found = _hostages.Count(h => h.IsFollowing);
-        var lines = new[]
-        {
-            $"Hostages: {found}/{_hostages.Count}",
-            $"Guards: {_enemies.Count}",
-        };
-        context.Rectangle(ShapeMode.Fill, 6, vh - 54, 150, 48, HudBackColor);
+        var lines = _rangeMode
+            ? new[] { $"Targets hit: {_targetHits}", $"Shots: {_shots}  Missed: {_targetMisses}" }
+            : new[] { $"Hostages: {found}/{_hostages.Count}", $"Guards: {_enemies.Count}" };
+        context.Rectangle(ShapeMode.Fill, 6, vh - 54, 190, 48, HudBackColor);
         for (var i = 0; i < lines.Length; i++)
             context.DrawString(lines[i], 12, vh - 48 + i * 20, Color.White);
+
+        if (_rangeMode)
+            return;
 
         var score = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
         var sx = Window.Size.Width - 156;
@@ -596,8 +796,11 @@ internal class GameCore : Game
         _map = MazeGenerator.Generate(_seed, _options);
         _player = Player.SpawnRandom(_map, _seed);
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
-        _hostages = HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
-        _enemies = EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies);
+        _hostages = _rangeMode ? Array.Empty<Hostage>() : HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
+        _enemies = _rangeMode ? Array.Empty<Enemy>() : EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies);
+        _targets.Clear();
+        _nextTargetAt = _clock + 1f;
+        _wasEngaging = Array.Empty<bool>();
         ResetPing();
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
