@@ -333,7 +333,7 @@ public static class EnemySystem
     /// Builds patrols at random places (reproducible per seed), away from the player's start.
     /// Each patrol is a closed circuit through several random waypoints, walked by all its enemies at spaced offsets.
     /// </summary>
-    public static IReadOnlyList<Enemy> Spawn(TileMap map, int seed, EnemyOptions o, float playerX, float playerY)
+    public static IReadOnlyList<Enemy> Spawn(TileMap map, int seed, EnemyOptions o,     float playerX, float playerY, int extraEnemies = 0)
     {
         var rng = new Random(unchecked(seed * 17 + 0x3E4E3));
         var floors = new List<(int X, int Y)>();
@@ -347,15 +347,23 @@ public static class EnemySystem
         var far = floors.Where(f => Dist(f.X + 0.5f, f.Y + 0.5f, playerX, playerY) >= minDistance).ToList();
         var pool = far.Count >= 4 ? far : floors;
 
-        var enemies = new List<Enemy>();
+        var routes = new List<List<(float X, float Y)>>();
         for (var p = 0; p < o.PatrolCount && pool.Count > 0; p++)
         {
             var route = BuildRoute(map, rng, pool, waypointCount: 5);
-            if (route.Count == 0)
-                continue;
-            for (var i = 0; i < o.EnemiesPerPatrol; i++)
-                enemies.Add(new Enemy(route, i * route.Count / o.EnemiesPerPatrol));
+            if (route.Count > 0)
+                routes.Add(route);
         }
+
+        // Extra enemies are shared out round-robin across the patrols.
+        var counts = routes.Select(_ => o.EnemiesPerPatrol).ToArray();
+        for (var i = 0; i < extraEnemies && routes.Count > 0; i++)
+            counts[i % routes.Count]++;
+
+        var enemies = new List<Enemy>();
+        for (var p = 0; p < routes.Count; p++)
+            for (var i = 0; i < counts[p]; i++)
+                enemies.Add(new Enemy(routes[p], i * routes[p].Count / counts[p]));
         return enemies;
     }
 

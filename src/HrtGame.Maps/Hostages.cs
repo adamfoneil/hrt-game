@@ -18,6 +18,9 @@ public sealed class Hostage
     public const float FollowDistance = 1.3f;
     public const float Speed = 5f;
 
+    /// <summary>Wandering speed of an unrescued hostage, as a fraction of the player's stealth speed.</summary>
+    public const float WanderSpeedScale = 0.6f;
+
     private const float TrailSpacing = 0.3f;
 
     private readonly Random _rng;
@@ -104,7 +107,7 @@ public sealed class Hostage
             }
         }
 
-        MoveAlong(stealth.StealthSpeed * delta);
+        MoveAlong(stealth.StealthSpeed * WanderSpeedScale * delta);
     }
 
     private void PickDestination(TileMap map)
@@ -335,7 +338,7 @@ public static class HostageSystem
         var best = float.MaxValue;
         foreach (var h in hostages)
         {
-            if (h.IsCaptured)
+            if (h.IsCaptured || h.IsFollowing)
                 continue;
             var dx = h.X - playerX;
             var dy = h.Y - playerY;
