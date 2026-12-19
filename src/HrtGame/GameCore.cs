@@ -30,6 +30,22 @@ internal class GameCore : Game
     private static readonly Color HudOffColor = new(70, 70, 70);
     private static readonly Color HudLitColor = new(40, 220, 80);
 
+    private static readonly Color EnemyColor = new(128, 0, 32);
+    private static readonly Color ConeFill = new(220, 40, 40, 50);
+    private static readonly Color ConeEdge = new(255, 90, 90, 160);
+    private static readonly Color CircleEdge = new(255, 160, 40, 160);
+    private static readonly Color NoiseEdge = new(80, 160, 255, 160);
+    private static readonly Color AlertColor = new(255, 220, 0);
+
+    private readonly PlayerStealthOptions _stealthOptions = new();
+    private EnemyOptions _enemyOptions = EnemyOptions.For(Difficulty.Normal);
+    private Difficulty _difficulty = Difficulty.Normal;
+    private IReadOnlyList<Enemy> _enemies = Array.Empty<Enemy>();
+    private bool _showAwareness = true;
+    private bool _showDashboard = true;
+    private bool _revealEnemies;
+    private bool _stealth;
+
     private IReadOnlyList<Hostage> _hostages = Array.Empty<Hostage>();
     private readonly Random _seedSource = new();
     private readonly MazeOptions _options;
@@ -64,12 +80,26 @@ internal class GameCore : Game
         }
         else if (e.KeyCode == KeyCode.Space || e.KeyCode == KeyCode.R)
             Regenerate();
+        else if (e.KeyCode == KeyCode.F1)
+            _showAwareness = !_showAwareness;
+        else if (e.KeyCode == KeyCode.F2)
+            _showDashboard = !_showDashboard;
+        else if (e.KeyCode == KeyCode.F4)
+            _revealEnemies = !_revealEnemies;
+        else if (e.KeyCode == KeyCode.F3)
+        {
+            _difficulty = (Difficulty)(((int)_difficulty + 1) % 3);
+            _enemyOptions = EnemyOptions.For(_difficulty);
+            Regenerate();
+        }
         else if (e.KeyCode == KeyCode.Escape)
             Quit();
     }
 
     protected override void Update(float delta)
     {
+        _stealth = Keyboard.IsKeyDown(KeyCode.LeftShift) || Keyboard.IsKeyDown(KeyCode.RightShift);
+        var speed = _stealth ? _stealthOptions.StealthSpeed : _stealthOptions.DynamicSpeed;
         float dx = 0, dy = 0;
         if (Keyboard.IsKeyDown(KeyCode.W)) dy -= 1;
         if (Keyboard.IsKeyDown(KeyCode.S)) dy += 1;
@@ -79,7 +109,7 @@ internal class GameCore : Game
         if (dx != 0 || dy != 0)
         {
             var len = MathF.Sqrt(dx * dx + dy * dy);
-            var step = PlayerSpeed * delta / len;
+            var step = speed * delta / len;
             // Split large steps so a slow frame cannot tunnel through a wall.
             var steps = Math.Max(1, (int)MathF.Ceiling(step / 0.25f));
             for (var i = 0; i < steps; i++)
@@ -134,7 +164,7 @@ internal class GameCore : Game
 
         DrawCompass(context, vw, vh);
 
-        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, mouse aim, Space/R new map, Esc quit)";
+        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F2 dashboard, F3 difficulty, F4 reveal enemies, mouse aim, Space/R new map, Esc quit)";
     }
 
     /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
@@ -166,6 +196,103 @@ internal class GameCore : Game
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, state.InRange ? HudLitColor : HudOffColor);
     }
 
+    private void DrawEnemies(RenderContext context, Vector2 cam)
+    {
+        var scale = _stealthOptions.DetectScale(_stealth);
+        foreach (var e in _enemies)
+        {
+            var ex = e.X * TileSize - cam.X;
+            var ey = e.Y * TileSize - cam.Y;
+
+            if (_showAwareness)
+            {
+                var len = _enemyOptions.ConeLength * scale * TileSize;
+                var half = MathF.Atan2(_enemyOptions.ConeWidth / 2f, _enemyOptions.ConeLength);
+                const int segs = 6;
+                for (var i = 0; i < segs; i++)
+                {
+                    var a0 = e.Facing - half + 2 * half * i / segs;
+                    var a1 = e.Facing - half + 2 * half * (i + 1) / segs;
+                    context.Triangle(ShapeMode.Fill, ex, ey,
+                        ex + MathF.Cos(a0) * len, ey + MathF.Sin(a0) * len,
+                        ex + MathF.Cos(a1) * len, ey + MathF.Sin(a1) * len, ConeFill);
+                }
+                var l = e.Facing - half;
+                var r = e.Facing + half;
+                context.Line(ex, ey, ex + MathF.Cos(l) * len, ey + MathF.Sin(l) * len, ConeEdge);
+                context.Line(ex, ey, ex + MathF.Cos(r) * len, ey + MathF.Sin(r) * len, ConeEdge);
+                context.Line(ex + MathF.Cos(l) * len, ey + MathF.Sin(l) * len, ex + MathF.Cos(r) * len, ey + MathF.Sin(r) * len, ConeEdge);
+                context.Circle(ShapeMode.Stroke, ex, ey, _enemyOptions.CircleRadius * scale * TileSize, CircleEdge);
+            }
+
+            if (!_revealEnemies && !_fog.IsVisible((int)e.X, (int)e.Y))
+                continue;
+
+            var radius = _player.Radius * TileSize;
+            var dir = new Vector2(MathF.Cos(e.Facing), MathF.Sin(e.Facing));
+            context.Circle(ShapeMode.Fill, ex, ey, radius, EnemyColor);
+            context.Circle(ShapeMode.Fill, ex + dir.X * radius * 0.65f, ey + dir.Y * radius * 0.65f, radius * 0.3f, FacingColor);
+
+            if (e.State == EnemyState.Suspicious)
+                DrawExclamation(context, ex, ey - radius - 16);
+            else if (e.State == EnemyState.Engaging)
+            {
+                DrawExclamation(context, ex, ey - radius - 16);
+                context.Line(ex, ey, _player.X * TileSize - cam.X, _player.Y * TileSize - cam.Y, FacingColor);
+            }
+        }
+
+        if (_showAwareness)
+            context.Circle(ShapeMode.Stroke, _player.X * TileSize - cam.X, _player.Y * TileSize - cam.Y,
+                _stealthOptions.DetectRadius(_stealth) * TileSize, NoiseEdge);
+    }
+
+    private static void DrawExclamation(RenderContext context, float x, float y)
+    {
+        context.Rectangle(ShapeMode.Fill, x - 2, y - 8, 4, 10, AlertColor);
+        context.Rectangle(ShapeMode.Fill, x - 2, y + 4, 4, 4, AlertColor);
+    }
+
+    /// <summary>Debug warning bar above the compass: fills as the most-aware enemy closes in on recognising the player.</summary>
+    private void DrawAwarenessBar(RenderContext context, int vw, int vh)
+    {
+        var level = _enemies.Count == 0 ? 0f : _enemies.Max(e => e.Awareness);
+        const float w = 240, h = 10;
+        var x = (vw - w) / 2f;
+        var y = vh - CompassRadius * 2 - 50;
+        context.Rectangle(ShapeMode.Fill, x - 2, y - 2, w + 4, h + 4, HudBackColor);
+        if (level > 0)
+            context.Rectangle(ShapeMode.Fill, x, y, w * level, h, level >= 1f ? FacingColor : AlertColor);
+    }
+
+    private void DrawDashboard(RenderContext context, int vw)
+    {
+        var o = _enemyOptions;
+        var p = _stealthOptions;
+        var lines = new[]
+        {
+            "DEBUG (F1 awareness, F2 hide, F3 difficulty, F4 reveal)",
+            $"Difficulty: {_difficulty}  reveal enemies: {(_revealEnemies ? "ON" : "off")}",
+            $"Patrols: {o.PatrolCount}  per patrol: {o.EnemiesPerPatrol}",
+            $"Cone: {o.ConeLength} long, {o.ConeWidth} wide",
+            $"Close circle: {o.CircleRadius}",
+            $"Recognition: {o.RecognitionTime}s",
+            $"Search: {o.SearchTime}s  lose sight: {o.LoseSightTime}s",
+            $"Patrol/search speed: {o.PatrolSpeed}/{o.SearchSpeed}",
+            $"Player mode: {(_stealth ? "SYSTEMATIC (stealth)" : "DYNAMIC (loud)")}",
+            $"Move speed: {(_stealth ? p.StealthSpeed : p.DynamicSpeed)}",
+            $"Detect radius: {p.DetectRadius(_stealth):0.##} (x{p.DetectScale(_stealth):0.##})",
+            $"Enemies: {_enemies.Count}  unalerted {_enemies.Count(e => e.State == EnemyState.Unalerted)}, "
+                + $"suspicious {_enemies.Count(e => e.State == EnemyState.Suspicious)}, "
+                + $"engaging {_enemies.Count(e => e.State == EnemyState.Engaging)}",
+        };
+        var width = 330;
+        var x = vw - width - 10;
+        context.Rectangle(ShapeMode.Fill, x - 6, 4, width + 12, lines.Length * 18 + 10, HudBackColor);
+        for (var i = 0; i < lines.Length; i++)
+            context.DrawString(lines[i], x, 8 + i * 18, Color.White);
+    }
+
     /// <summary>Top-left of the viewport in world pixels: follows the player, clamped to the map; centred if the map is smaller than the window.</summary>
     private Vector2 CameraOffset()
     {
@@ -188,6 +315,7 @@ internal class GameCore : Game
         _map = MazeGenerator.Generate(_seed, _options);
         _player = Player.SpawnOn(_map);
         _hostages = HostageSystem.Place(_map, _seed, HostageCount, (int)_player.X, (int)_player.Y);
+        _enemies = EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y);
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
     }
