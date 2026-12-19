@@ -45,6 +45,8 @@ internal class GameCore : Game
     private static readonly Color AlertColor = new(255, 220, 0);
 
     private const float PingArmSeconds = 6f;
+    private const float PingArmSecondsCaptured = 4f; // shorter while a hostage is held by a guard
+    private float ArmSeconds => HasCapturedHostage ? PingArmSecondsCaptured : PingArmSeconds;
     private const float PingMaxRadius = 20f; // tiles
     private const float PingSpeed = 24f; // tiles per second
     private const float PingRevealSeconds = 1.5f;
@@ -118,7 +120,7 @@ internal class GameCore : Game
 
     private void TryPing()
     {
-        if (_stillTime < PingArmSeconds || _pingRadius >= 0)
+        if (_stillTime < ArmSeconds || _pingRadius >= 0)
             return;
         _stillTime = 0;
         _pingRadius = 0;
@@ -129,7 +131,7 @@ internal class GameCore : Game
     private void UpdatePing(float delta, bool moving)
     {
         _clock += delta;
-        _stillTime = moving ? 0 : Math.Min(PingArmSeconds, _stillTime + delta);
+        _stillTime = moving ? 0 : Math.Min(ArmSeconds, _stillTime + delta);
         if (_pingRadius < 0)
             return;
 
@@ -310,7 +312,7 @@ internal class GameCore : Game
     private void DrawPingMeter(RenderContext context, float cx, float cy)
     {
         var r = CompassRadius + 12;
-        var progress = Math.Clamp(_stillTime / PingArmSeconds, 0f, 1f);
+        var progress = Math.Clamp(_stillTime / ArmSeconds, 0f, 1f);
         var armed = progress >= 1f;
         var color = armed ? PingColor : PingMeterColor;
         const int segs = 96;
