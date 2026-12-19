@@ -153,13 +153,14 @@ public sealed class Hostage
     /// <summary>Starts following if the player is touching; returns true on the frame it happens.</summary>
     public bool TryRescue(float playerX, float playerY)
     {
-        if (IsFollowing || IsCaptured)
+        if (IsFollowing)
             return false;
         var dx = playerX - X;
         var dy = playerY - Y;
         if (dx * dx + dy * dy > TouchDistance * TouchDistance)
             return false;
         IsFollowing = true;
+        IsCaptured = false;
         _path.Clear();
         _trail.Clear();
         return true;
