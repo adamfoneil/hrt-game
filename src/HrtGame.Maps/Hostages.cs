@@ -30,6 +30,15 @@ public sealed class Hostage
     public float Y { get; private set; }
     public bool IsFollowing { get; private set; }
 
+    /// <summary>Spotted by an enemy and being led to the exit.</summary>
+    public bool IsCaptured { get; private set; }
+
+    /// <summary>True once a captured hostage has been delivered to the exit.</summary>
+    public bool ReachedExit { get; private set; }
+
+    private readonly List<(float X, float Y)> _path = new();
+    private float _waitTimer;
+
     public Hostage(float x, float y, int seed = 0)
     {
         X = x;
@@ -37,16 +46,116 @@ public sealed class Hostage
         _rng = new Random(seed);
     }
 
+    /// <summary>
+    /// Autonomous behaviour while nobody has rescued it: sneaks between random spots at stealth speed,
+    /// pausing when a move would enter an enemy's (slightly widened) awareness area. If an enemy
+    /// sees it, it is captured and walked to the exit.
+    /// </summary>
+    public void UpdateAutonomous(TileMap map, IReadOnlyList<Enemy> enemies, EnemyOptions options,
+        PlayerStealthOptions stealth, LevelExit exit, float delta)
+    {
+        if (IsFollowing || ReachedExit)
+            return;
+
+        var scale = stealth.DetectScale(true);
+
+        if (IsCaptured)
+        {
+            if (_path.Count > 0)
+                MoveAlong(options.PatrolSpeed * delta);
+            if (exit.Contains(X, Y))
+                ReachedExit = true;
+            return;
+        }
+
+        foreach (var e in enemies)
+        {
+            if (!e.Detects(map, X, Y, options, scale))
+                continue;
+            IsCaptured = true;
+            _path.Clear();
+            _path.AddRange(Pathfinder.FindPath(map, (int)X, (int)Y, exit.X, exit.Y));
+            return;
+        }
+
+        if (_waitTimer > 0)
+        {
+            _waitTimer -= delta;
+            return;
+        }
+
+        if (_path.Count == 0)
+        {
+            PickDestination(map);
+            _waitTimer = Range(0.5f, 2f);
+            return;
+        }
+
+        // Look a little ahead so the hostage stops before walking into view.
+        var (ax, ay) = _path[0];
+        var margin = scale * 1.6f;
+        foreach (var e in enemies)
+        {
+            if (e.Detects(map, ax, ay, options, margin))
+            {
+                _path.Clear();
+                _waitTimer = Range(0.3f, 0.9f);
+                return;
+            }
+        }
+
+        MoveAlong(stealth.StealthSpeed * delta);
+    }
+
+    private void PickDestination(TileMap map)
+    {
+        for (var attempt = 0; attempt < 30; attempt++)
+        {
+            var tx = (int)X + _rng.Next(-12, 13);
+            var ty = (int)Y + _rng.Next(-12, 13);
+            if (!map.InBounds(tx, ty) || !map.IsFloor(tx, ty))
+                continue;
+            var path = Pathfinder.FindPath(map, (int)X, (int)Y, tx, ty);
+            if (path.Count == 0)
+                continue;
+            _path.AddRange(path);
+            return;
+        }
+    }
+
+    private void MoveAlong(float remaining)
+    {
+        while (remaining > 0 && _path.Count > 0)
+        {
+            var (tx, ty) = _path[0];
+            var d = Dist(X, Y, tx, ty);
+            if (d <= remaining)
+            {
+                X = tx;
+                Y = ty;
+                remaining -= d;
+                _path.RemoveAt(0);
+            }
+            else
+            {
+                X += (tx - X) / d * remaining;
+                Y += (ty - Y) / d * remaining;
+                remaining = 0;
+            }
+        }
+    }
+
     /// <summary>Starts following if the player is touching; returns true on the frame it happens.</summary>
     public bool TryRescue(float playerX, float playerY)
     {
-        if (IsFollowing)
+        if (IsFollowing || IsCaptured)
             return false;
         var dx = playerX - X;
         var dy = playerY - Y;
         if (dx * dx + dy * dy > TouchDistance * TouchDistance)
             return false;
         IsFollowing = true;
+        _path.Clear();
         _trail.Clear();
         return true;
     }
@@ -226,6 +335,8 @@ public static class HostageSystem
         var best = float.MaxValue;
         foreach (var h in hostages)
         {
+            if (h.IsCaptured)
+                continue;
             var dx = h.X - playerX;
             var dy = h.Y - playerY;
             var d = dx * dx + dy * dy;

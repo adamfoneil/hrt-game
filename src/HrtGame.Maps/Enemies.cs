@@ -342,7 +342,9 @@ public static class EnemySystem
             if (map.IsFloor(x, y))
                 floors.Add((x, y));
 
-        var far = floors.Where(f => Dist(f.X + 0.5f, f.Y + 0.5f, playerX, playerY) >= o.MinSpawnDistance).ToList();
+        // Randomise the safe distance (12..20 tiles by default) so patrols aren't always equally far away.
+        var minDistance = o.MinSpawnDistance * (1f + (float)rng.NextDouble() * 0.65f);
+        var far = floors.Where(f => Dist(f.X + 0.5f, f.Y + 0.5f, playerX, playerY) >= minDistance).ToList();
         var pool = far.Count >= 4 ? far : floors;
 
         var enemies = new List<Enemy>();

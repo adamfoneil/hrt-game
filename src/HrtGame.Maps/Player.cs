@@ -27,6 +27,20 @@ public sealed class Player
         throw new InvalidOperationException("Map has no floor tiles.");
     }
 
+    /// <summary>Places the player at the centre of a random floor tile; reproducible for a given seed.</summary>
+    public static Player SpawnRandom(TileMap map, int seed)
+    {
+        var floors = new List<(int X, int Y)>();
+        for (var y = 0; y < map.Height; y++)
+        for (var x = 0; x < map.Width; x++)
+            if (map.IsFloor(x, y))
+                floors.Add((x, y));
+        if (floors.Count == 0)
+            throw new InvalidOperationException("Map has no floor tiles.");
+        var pick = floors[new Random(unchecked(seed * 13 + 0x5A17)).Next(floors.Count)];
+        return new Player(pick.X + 0.5f, pick.Y + 0.5f);
+    }
+
     public void AimAt(float targetX, float targetY) =>
         Facing = MathF.Atan2(targetY - Y, targetX - X);
 

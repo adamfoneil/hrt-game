@@ -27,6 +27,8 @@ internal class GameCore : Game
 
     private static readonly Color HostageColor = new(30, 200, 70);
     private static readonly Color ExitColor = new(40, 110, 255);
+    private static readonly Color CapturedColor = new(235, 40, 40);
+    private bool _showHostages;
     private LevelExit _exit;
     private static readonly Color HudBackColor = new(0, 0, 0, 160);
     private static readonly Color HudOffColor = new(70, 70, 70);
@@ -88,6 +90,8 @@ internal class GameCore : Game
             _showDashboard = !_showDashboard;
         else if (e.KeyCode == KeyCode.F4)
             _revealEnemies = !_revealEnemies;
+        else if (e.KeyCode == KeyCode.F5)
+            _showHostages = !_showHostages;
         else if (e.KeyCode == KeyCode.F3)
         {
             _difficulty = (Difficulty)(((int)_difficulty + 1) % 3);
@@ -126,12 +130,17 @@ internal class GameCore : Game
         foreach (var h in _hostages)
         {
             h.TryRescue(_player.X, _player.Y);
-            if (_exit.Contains(_player.X, _player.Y))
-                h.Rush(_player.X, _player.Y, _exit.CentreX, _exit.CentreY, delta);
+            if (h.IsFollowing)
+            {
+                if (_exit.Contains(_player.X, _player.Y))
+                    h.Rush(_player.X, _player.Y, _exit.CentreX, _exit.CentreY, delta);
+                else
+                    h.Follow(_player.X, _player.Y, delta);
+            }
             else
-                h.Follow(_player.X, _player.Y, delta);
+                h.UpdateAutonomous(_map, _enemies, _enemyOptions, _stealthOptions, _exit, delta);
         }
-        if (_hostages.Any(h => h.IsFollowing && _exit.Contains(h.X, h.Y)))
+        if (_hostages.Any(h => h.ReachedExit) || _hostages.Any(h => h.IsFollowing && _exit.Contains(h.X, h.Y)))
         {
             Regenerate();
             return;
@@ -181,9 +190,9 @@ internal class GameCore : Game
 
         foreach (var h in _hostages)
         {
-            if (!h.IsFollowing && !_fog.IsVisible((int)h.X, (int)h.Y))
+            if (!h.IsFollowing && !_showHostages && !_fog.IsVisible((int)h.X, (int)h.Y))
                 continue;
-            context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, HostageColor);
+            context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, h.IsCaptured ? CapturedColor : HostageColor);
         }
 
         DrawEnemies(context, cam);
@@ -192,16 +201,16 @@ internal class GameCore : Game
         if (_showDashboard)
             DrawDashboard(context, vw);
 
-        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F2 dashboard, F3 difficulty, F4 reveal enemies, mouse aim, Space/R new map, Esc quit)";
+        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F2 dashboard, F3 difficulty, F4 reveal enemies, F5 show hostage, mouse aim, Space/R new map, Esc quit)";
     }
 
     /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
     private void DrawCompass(RenderContext context, int vw, int vh)
     {
-        var state = HasHostage
+        var state = HasHostage || HasCapturedHostage
             ? ExitCompass()
             : HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius);
-        var litColor = HasHostage ? ExitColor : HudLitColor;
+        var litColor = HasHostage ? ExitColor : HasCapturedHostage ? CapturedColor : HudLitColor;
         float cx = vw / 2f, cy = vh - CompassRadius - 20;
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius + 6, HudBackColor);
@@ -358,8 +367,8 @@ internal class GameCore : Game
         var p = _stealthOptions;
         var lines = new[]
         {
-            "DEBUG (F1 awareness, F2 hide, F3 difficulty, F4 reveal)",
-            $"Difficulty: {_difficulty}  reveal enemies: {(_revealEnemies ? "ON" : "off")}",
+            "DEBUG (F1 awareness, F2 hide, F3 difficulty, F4 reveal, F5 hostage)",
+            $"Difficulty: {_difficulty}  reveal enemies: {(_revealEnemies ? "ON" : "off")}  show hostage: {(_showHostages ? "ON" : "off")}",
             $"Patrols: {o.PatrolCount}  per patrol: {o.EnemiesPerPatrol}",
             $"Cone: {o.ConeLength} long, {o.ConeWidth} wide",
             $"Close circle: {o.CircleRadius}",
@@ -396,13 +405,14 @@ internal class GameCore : Game
     }
 
     private bool HasHostage => _hostages.Any(h => h.IsFollowing);
+    private bool HasCapturedHostage => _hostages.Any(h => h.IsCaptured);
 
     private void Regenerate()
     {
         _seed = _nextSeed ?? _seedSource.Next();
         _nextSeed = null;
         _map = MazeGenerator.Generate(_seed, _options);
-        _player = Player.SpawnOn(_map);
+        _player = Player.SpawnRandom(_map, _seed);
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
         _hostages = HostageSystem.Place(_map, _seed, HostageCount, (int)_player.X, (int)_player.Y);
         _enemies = EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y);
