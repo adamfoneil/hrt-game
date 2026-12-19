@@ -242,7 +242,7 @@ internal class GameCore : Game
         }
 
         var detected = nearest is not null && best <= maxRange * maxRange;
-        var direction = !detected ? (CompassDirection?)null : HostageSystem.QuadrantFor(nearest.X - _player.X, nearest.Y - _player.Y);
+        var direction = !detected || nearest is null ? (CompassDirection?)null : HostageSystem.QuadrantFor(nearest.X - _player.X, nearest.Y - _player.Y);
         var t = Math.Clamp(MathF.Sqrt(best) / maxRange, 0f, 1f);
         var hostileColor = new Color(255, (int)(220 * t), 0);
 
@@ -278,7 +278,9 @@ internal class GameCore : Game
             var ex = e.X * TileSize - cam.X;
             var ey = e.Y * TileSize - cam.Y;
 
-            if (_showAwareness)
+            var enemyVisible = _revealEnemies || _fog.IsVisible((int)e.X, (int)e.Y);
+
+            if (_showAwareness && enemyVisible)
             {
                 var len = _enemyOptions.ConeLength * scale * TileSize;
                 var half = MathF.Atan2(_enemyOptions.ConeWidth / 2f, _enemyOptions.ConeLength);
@@ -299,7 +301,7 @@ internal class GameCore : Game
                 DrawRing(context, ex, ey, _enemyOptions.CircleRadius * scale * TileSize, CircleEdge);
             }
 
-            if (!_revealEnemies && !_fog.IsVisible((int)e.X, (int)e.Y))
+            if (!enemyVisible)
                 continue;
 
             var radius = _player.Radius * TileSize;
