@@ -14,8 +14,11 @@ public sealed record MazeOptions
     /// <summary>Largest cell/corridor width in tiles.</summary>
     public int MaxCorridorWidth { get; init; } = 3;
 
-    /// <summary>Chance (0..1) that a wall between two already-connected cells is opened, creating loops.</summary>
-    public double LoopChance { get; init; } = 0.08;
+    /// <summary>
+    /// Chance (0..1) that a wall between two cells is opened, creating loops. A fresh maze has ~95 tree
+    /// openings and ~77 closed walls, so 0.35 adds roughly 27 extra openings (~28% more).
+    /// </summary>
+    public double LoopChance { get; init; } = 0.35;
 }
 
 /// <summary>
