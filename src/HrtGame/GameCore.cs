@@ -65,7 +65,7 @@ internal class GameCore : Game
 
     protected override void Initialize(IContentProvider content)
     {
-        Window.Mode.SetBorderlessFullScreen();
+        Window.Mode.SetWindowed(1280, 800, true);
         Regenerate();
     }
 
@@ -120,6 +120,10 @@ internal class GameCore : Game
         var cam = CameraOffset();
         _player.AimAt((mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize);
         _fog.Update(_player.X, _player.Y);
+
+        var scale = _stealthOptions.DetectScale(_stealth);
+        foreach (var enemy in _enemies)
+            enemy.Update(_map, _player.X, _player.Y, scale, _enemyOptions, delta);
     }
 
     protected override void Draw(RenderContext context)
@@ -162,7 +166,11 @@ internal class GameCore : Game
             context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, HostageColor);
         }
 
+        DrawEnemies(context, cam);
         DrawCompass(context, vw, vh);
+        DrawAwarenessBar(context, vw, vh);
+        if (_showDashboard)
+            DrawDashboard(context, vw);
 
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F2 dashboard, F3 difficulty, F4 reveal enemies, mouse aim, Space/R new map, Esc quit)";
     }
@@ -222,7 +230,7 @@ internal class GameCore : Game
                 context.Line(ex, ey, ex + MathF.Cos(l) * len, ey + MathF.Sin(l) * len, ConeEdge);
                 context.Line(ex, ey, ex + MathF.Cos(r) * len, ey + MathF.Sin(r) * len, ConeEdge);
                 context.Line(ex + MathF.Cos(l) * len, ey + MathF.Sin(l) * len, ex + MathF.Cos(r) * len, ey + MathF.Sin(r) * len, ConeEdge);
-                context.Circle(ShapeMode.Stroke, ex, ey, _enemyOptions.CircleRadius * scale * TileSize, CircleEdge);
+                DrawRing(context, ex, ey, _enemyOptions.CircleRadius * scale * TileSize, CircleEdge);
             }
 
             if (!_revealEnemies && !_fog.IsVisible((int)e.X, (int)e.Y))
@@ -243,8 +251,19 @@ internal class GameCore : Game
         }
 
         if (_showAwareness)
-            context.Circle(ShapeMode.Stroke, _player.X * TileSize - cam.X, _player.Y * TileSize - cam.Y,
+            DrawRing(context, _player.X * TileSize - cam.X, _player.Y * TileSize - cam.Y,
                 _stealthOptions.DetectRadius(_stealth) * TileSize, NoiseEdge);
+    }
+
+    private static void DrawRing(RenderContext context, float cx, float cy, float r, Color color)
+    {
+        const int segs = 48;
+        for (var i = 0; i < segs; i++)
+        {
+            var a0 = i * 2 * MathF.PI / segs;
+            var a1 = (i + 1) * 2 * MathF.PI / segs;
+            context.Line(cx + MathF.Cos(a0) * r, cy + MathF.Sin(a0) * r, cx + MathF.Cos(a1) * r, cy + MathF.Sin(a1) * r, color);
+        }
     }
 
     private static void DrawExclamation(RenderContext context, float x, float y)
@@ -288,7 +307,7 @@ internal class GameCore : Game
         };
         var width = 330;
         var x = vw - width - 10;
-        context.Rectangle(ShapeMode.Fill, x - 6, 4, width + 12, lines.Length * 18 + 10, HudBackColor);
+        context.Rectangle(ShapeMode.Fill, x - 6, 4, width + 12, lines.Length * 18 + 10, new Color(40, 40, 60));
         for (var i = 0; i < lines.Length; i++)
             context.DrawString(lines[i], x, 8 + i * 18, Color.White);
     }

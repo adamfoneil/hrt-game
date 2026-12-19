@@ -61,4 +61,19 @@ public class EnemyTests
         var hard = EnemySystem.Spawn(map, 1, EnemyOptions.For(Difficulty.Hard), 1.5f, 1.5f).Count;
         Assert.True(hard > easy);
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(12345)]
+    public void Spawn_works_on_generated_maze(int seed)
+    {
+        var map = MazeGenerator.Generate(seed, new MazeOptions());
+        var player = Player.SpawnOn(map);
+        var enemies = EnemySystem.Spawn(map, seed, new EnemyOptions(), player.X, player.Y);
+        Assert.Equal(2, enemies.Count);
+        foreach (var e in enemies)
+            for (var i = 0; i < 2000; i++)
+                e.Update(map, player.X, player.Y, 1f, new EnemyOptions(), 0.05f);
+    }
 }
