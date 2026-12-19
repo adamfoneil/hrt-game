@@ -26,6 +26,8 @@ internal class GameCore : Game
     private const float CompassRadius = 40f;
 
     private static readonly Color HostageColor = new(30, 200, 70);
+    private static readonly Color ExitColor = new(40, 110, 255);
+    private LevelExit _exit;
     private static readonly Color HudBackColor = new(0, 0, 0, 160);
     private static readonly Color HudOffColor = new(70, 70, 70);
     private static readonly Color HudLitColor = new(40, 220, 80);
@@ -121,6 +123,17 @@ internal class GameCore : Game
         _player.AimAt((mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize);
         _fog.Update(_player.X, _player.Y);
 
+        foreach (var h in _hostages)
+        {
+            h.TryRescue(_player.X, _player.Y);
+            h.Follow(_player.X, _player.Y, delta);
+        }
+        if (HasHostage && _exit.Contains(_player.X, _player.Y))
+        {
+            Regenerate();
+            return;
+        }
+
         var scale = _stealthOptions.DetectScale(_stealth);
         foreach (var enemy in _enemies)
             enemy.Update(_map, _player.X, _player.Y, scale, _enemyOptions, delta);
@@ -152,6 +165,10 @@ internal class GameCore : Game
             context.Rectangle(ShapeMode.Fill, x * TileSize - cam.X, y * TileSize - cam.Y, TileSize, TileSize, color);
         }
 
+        // The exit is always visible, even in unexplored fog, so the player can plan an escape.
+        if (_exit.X >= x0 && _exit.X <= x1 && _exit.Y >= y0 && _exit.Y <= y1)
+            context.Rectangle(ShapeMode.Fill, _exit.X * TileSize - cam.X, _exit.Y * TileSize - cam.Y, TileSize, TileSize, ExitColor);
+
         var px = _player.X * TileSize - cam.X;
         var py = _player.Y * TileSize - cam.Y;
         var radius = _player.Radius * TileSize;
@@ -161,7 +178,7 @@ internal class GameCore : Game
 
         foreach (var h in _hostages)
         {
-            if (!_fog.IsVisible((int)h.X, (int)h.Y))
+            if (!h.IsFollowing && !_fog.IsVisible((int)h.X, (int)h.Y))
                 continue;
             context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, HostageColor);
         }
@@ -178,7 +195,10 @@ internal class GameCore : Game
     /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
     private void DrawCompass(RenderContext context, int vw, int vh)
     {
-        var state = HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius);
+        var state = HasHostage
+            ? ExitCompass()
+            : HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius);
+        var litColor = HasHostage ? ExitColor : HudLitColor;
         float cx = vw / 2f, cy = vh - CompassRadius - 20;
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius + 6, HudBackColor);
@@ -192,7 +212,7 @@ internal class GameCore : Game
         const int dots = 9;
         foreach (var (dir, centre) in quadrants)
         {
-            var color = state.Direction == dir ? HudLitColor : HudOffColor;
+            var color = state.Direction == dir ? litColor : HudOffColor;
             for (var i = 0; i < dots; i++)
             {
                 // Spans 70 degrees of each 90 degree quadrant, leaving a gap between arcs.
@@ -201,7 +221,14 @@ internal class GameCore : Game
             }
         }
 
-        context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, state.InRange ? HudLitColor : HudOffColor);
+        context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, state.InRange ? litColor : HudOffColor);
+    }
+
+    private CompassState ExitCompass()
+    {
+        var dx = _exit.CentreX - _player.X;
+        var dy = _exit.CentreY - _player.Y;
+        return new CompassState(HostageSystem.QuadrantFor(dx, dy), dx * dx + dy * dy <= ProximityRadius * ProximityRadius);
     }
 
     private void DrawEnemies(RenderContext context, Vector2 cam)
@@ -327,12 +354,15 @@ internal class GameCore : Game
         }
     }
 
+    private bool HasHostage => _hostages.Any(h => h.IsFollowing);
+
     private void Regenerate()
     {
         _seed = _nextSeed ?? _seedSource.Next();
         _nextSeed = null;
         _map = MazeGenerator.Generate(_seed, _options);
         _player = Player.SpawnOn(_map);
+        _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
         _hostages = HostageSystem.Place(_map, _seed, HostageCount, (int)_player.X, (int)_player.Y);
         _enemies = EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y);
         _fog = new FogOfWar(_map, _visionRadius);

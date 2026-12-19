@@ -8,8 +8,137 @@ public enum CompassDirection
     West,
 }
 
-/// <summary>A hostage standing at the centre of a floor tile (position in tile units).</summary>
-public sealed record Hostage(float X, float Y);
+/// <summary>
+/// A hostage (position in tile units). Once rescued it follows the player's trail with an organic
+/// "accordion" rhythm: random reaction delays before moving and short random stops along the way.
+/// </summary>
+public sealed class Hostage
+{
+    public const float TouchDistance = 0.8f;
+    public const float FollowDistance = 1.3f;
+    public const float Speed = 5f;
+
+    private const float TrailSpacing = 0.3f;
+
+    private readonly Random _rng;
+    private readonly List<(float X, float Y)> _trail = new();
+    private float _timer;
+    private bool _paused = true;
+    private bool _wasFar;
+
+    public float X { get; private set; }
+    public float Y { get; private set; }
+    public bool IsFollowing { get; private set; }
+
+    public Hostage(float x, float y, int seed = 0)
+    {
+        X = x;
+        Y = y;
+        _rng = new Random(seed);
+    }
+
+    /// <summary>Starts following if the player is touching; returns true on the frame it happens.</summary>
+    public bool TryRescue(float playerX, float playerY)
+    {
+        if (IsFollowing)
+            return false;
+        var dx = playerX - X;
+        var dy = playerY - Y;
+        if (dx * dx + dy * dy > TouchDistance * TouchDistance)
+            return false;
+        IsFollowing = true;
+        _trail.Clear();
+        return true;
+    }
+
+    public void Follow(float playerX, float playerY, float delta)
+    {
+        if (!IsFollowing)
+            return;
+
+        var last = _trail.Count > 0 ? _trail[^1] : (X, Y);
+        if (Dist(last.Item1, last.Item2, playerX, playerY) >= TrailSpacing)
+            _trail.Add((playerX, playerY));
+
+        var far = Dist(X, Y, playerX, playerY) > FollowDistance;
+        if (far && !_wasFar)
+        {
+            // Player pulled away: react after a short random delay.
+            _paused = true;
+            _timer = Range(0.1f, 0.5f);
+        }
+        _wasFar = far;
+
+        if (!far)
+        {
+            _trail.Clear();
+            return;
+        }
+
+        _timer -= delta;
+        if (_timer <= 0)
+        {
+            _paused = !_paused;
+            _timer = _paused ? Range(0.1f, 0.45f) : Range(0.4f, 1.4f);
+        }
+        if (_paused)
+            return;
+
+        var remaining = Speed * delta;
+        while (remaining > 0 && _trail.Count > 0)
+        {
+            var (tx, ty) = _trail[0];
+            var d = Dist(X, Y, tx, ty);
+            if (d <= remaining)
+            {
+                X = tx;
+                Y = ty;
+                remaining -= d;
+                _trail.RemoveAt(0);
+            }
+            else
+            {
+                X += (tx - X) / d * remaining;
+                Y += (ty - Y) / d * remaining;
+                remaining = 0;
+            }
+        }
+    }
+
+    private float Range(float min, float max) => min + (float)_rng.NextDouble() * (max - min);
+
+    private static float Dist(float ax, float ay, float bx, float by) =>
+        MathF.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
+}
+
+/// <summary>The tile the player must reach, with the hostage in tow, to complete the level.</summary>
+public readonly record struct LevelExit(int X, int Y)
+{
+    public float CentreX => X + 0.5f;
+    public float CentreY => Y + 0.5f;
+
+    /// <summary>
+    /// Picks a random floor tile in the farthest half of floor tiles (by distance from the start),
+    /// so the exit is never close to where the player begins. Reproducible for a given seed.
+    /// </summary>
+    public static LevelExit Place(TileMap map, int seed, int startX, int startY)
+    {
+        var tiles = new List<(int X, int Y, float D)>();
+        for (var y = 0; y < map.Height; y++)
+        for (var x = 0; x < map.Width; x++)
+            if (map.IsFloor(x, y))
+                tiles.Add((x, y, MathF.Sqrt((x - startX) * (x - startX) + (y - startY) * (y - startY))));
+        if (tiles.Count == 0)
+            return new LevelExit(startX, startY);
+
+        tiles.Sort((a, b) => b.D.CompareTo(a.D));
+        var rng = new Random(unchecked(seed * 17 + 0x3E817));
+        var pick = tiles[rng.Next(Math.Max(1, tiles.Count / 2))];
+        return new LevelExit(pick.X, pick.Y);
+    }
+
+    public bool Contains(float px, float py) => (int)MathF.Floor(px) == X && (int)MathF.Floor(py) == Y;
+}
 
 /// <summary>State of the compass HUD: which quadrant to light and whether the proximity light is on.</summary>
 public readonly record struct CompassState(CompassDirection? Direction, bool InRange);
@@ -41,7 +170,7 @@ public static class HostageSystem
             var i = rng.Next(candidates.Count);
             var (x, y) = candidates[i];
             candidates.RemoveAt(i);
-            result.Add(new Hostage(x + 0.5f, y + 0.5f));
+            result.Add(new Hostage(x + 0.5f, y + 0.5f, rng.Next()));
         }
         return result;
     }
