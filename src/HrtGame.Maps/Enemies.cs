@@ -47,6 +47,12 @@ public sealed class EnemyOptions
 
     public float TurnSpeed { get; set; } = 4f;
 
+    /// <summary>Seconds between a guard recognising the player and each shot he takes.</summary>
+    public float ReactionTime { get; set; } = 1.5f;
+
+    /// <summary>Probability (0..1) that a guard's shot hits the player.</summary>
+    public float Accuracy { get; set; } = 0.75f;
+
     public int PatrolCount { get; set; } = 1;
     public int EnemiesPerPatrol { get; set; } = 2;
 
@@ -130,6 +136,18 @@ public sealed class Enemy
     private float _lostTimer;
     private float _searchTimer;
     private float _scanPhase;
+    private float _reactTimer;
+    private readonly Random _rng = new();
+    private readonly HashSet<Enemy> _knownBodies = new();
+
+    public IReadOnlyList<(float X, float Y)> Route => _route;
+    public bool IsDead { get; private set; }
+
+    /// <summary>True for the update in which this guard fired.</summary>
+    public bool FiredThisFrame { get; private set; }
+
+    /// <summary>True for the update in which this guard's shot hit the player.</summary>
+    public bool HitPlayer { get; private set; }
 
     public float X { get; private set; }
     public float Y { get; private set; }
@@ -174,8 +192,41 @@ public sealed class Enemy
         return (inCircle || inCone) && FogOfWar.HasLineOfSight(map, X, Y, (int)MathF.Floor(px), (int)MathF.Floor(py));
     }
 
+    public void Kill()
+    {
+        IsDead = true;
+        CanSeePlayer = false;
+        Awareness = 0f;
+    }
+
+    /// <summary>Spawns an unalerted replacement at a random point along this guard's patrol route.</summary>
+    public Enemy SpawnReplacement(Random rng) => new(_route, _route.Count == 0 ? 0 : rng.Next(_route.Count));
+
+    /// <summary>An unalerted guard who sees a dead guard becomes alert and heads for the player's position.</summary>
+    public void NoticeBodies(TileMap map, IEnumerable<Enemy> enemies, float px, float py, EnemyOptions o)
+    {
+        if (IsDead || State != EnemyState.Unalerted)
+            return;
+        foreach (var body in enemies)
+        {
+            if (!body.IsDead || _knownBodies.Contains(body) || !Detects(map, body.X, body.Y, o, 1f))
+                continue;
+            _knownBodies.Add(body);
+            State = EnemyState.Suspicious;
+            LastKnown = (px, py);
+            _searchTimer = 0;
+            _path.Clear();
+            _path.AddRange(Pathfinder.FindPath(map, (int)X, (int)Y, (int)px, (int)py));
+            return;
+        }
+    }
+
     public void Update(TileMap map, float px, float py, float scale, EnemyOptions o, float dt)
     {
+        FiredThisFrame = HitPlayer = false;
+        if (IsDead)
+            return;
+
         var seen = Detects(map, px, py, o, scale);
         CanSeePlayer = seen;
 
@@ -187,8 +238,11 @@ public sealed class Enemy
             Awareness = MathF.Min(1f, Awareness + dt / o.RecognitionTime);
             if (State == EnemyState.Unalerted)
                 State = EnemyState.Suspicious;
-            if (Awareness >= 1f)
+            if (Awareness >= 1f && State != EnemyState.Engaging)
+            {
                 State = EnemyState.Engaging;
+                _reactTimer = 0;
+            }
         }
         else
         {
@@ -214,9 +268,19 @@ public sealed class Enemy
                 break;
             case EnemyState.Engaging:
                 if (seen)
+                {
                     TurnTowards(px, py, o, dt);
+                    _reactTimer += dt;
+                    if (_reactTimer >= o.ReactionTime)
+                    {
+                        _reactTimer = 0;
+                        FiredThisFrame = true;
+                        HitPlayer = _rng.NextDouble() < o.Accuracy;
+                    }
+                }
                 else if (_lostTimer >= o.LoseSightTime)
                 {
+                    _reactTimer = 0;
                     State = EnemyState.Suspicious;
                     Awareness = 0f;
                     _path.Clear();

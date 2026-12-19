@@ -47,6 +47,7 @@ internal class GameCore : Game
     private static readonly Color HudLitColor = new(40, 220, 80);
 
     private static readonly Color EnemyColor = new(128, 0, 32);
+    private static readonly Color BodyColor = new(128, 128, 128);
     private static readonly Color ConeFill = new(220, 40, 40, 50);
     private static readonly Color ConeEdge = new(255, 90, 90, 160);
     private static readonly Color CircleEdge = new(255, 160, 40, 160);
@@ -96,12 +97,13 @@ internal class GameCore : Game
     private int _targetMisses;
     private Vector2? _tracerEnd;
     private float _tracerUntil;
-    private bool[] _wasEngaging = Array.Empty<bool>();
 
     private readonly PlayerStealthOptions _stealthOptions = new();
     private EnemyOptions _enemyOptions = EnemyOptions.For(Difficulty.Normal);
     private Difficulty _difficulty = Difficulty.Normal;
-    private IReadOnlyList<Enemy> _enemies = Array.Empty<Enemy>();
+    private readonly List<Enemy> _enemies = new();
+    private IReadOnlyList<Enemy> Alive => _enemies.Where(e => !e.IsDead).ToList();
+    private readonly Random _combatRng = new();
     private bool _showAwareness = true;
     private bool _revealEnemies;
     private bool _stealth;
@@ -293,7 +295,7 @@ internal class GameCore : Game
                     h.Follow(_player.X, _player.Y, delta);
             }
             else
-                h.UpdateAutonomous(_map, _enemies, _enemyOptions, _stealthOptions, _exit, delta);
+                h.UpdateAutonomous(_map, Alive, _enemyOptions, _stealthOptions, _exit, delta);
         }
         if (_hostages.Any(h => h.ReachedExit))
         {
@@ -309,9 +311,18 @@ internal class GameCore : Game
         }
 
         var scale = _stealthOptions.DetectScale(_stealth);
-        foreach (var enemy in _enemies)
+        foreach (var enemy in _enemies.ToList())
+        {
             enemy.Update(_map, _player.X, _player.Y, scale, _enemyOptions, delta);
+            enemy.NoticeBodies(_map, _enemies, _player.X, _player.Y, _enemyOptions);
+        }
         UpdateGuardShots();
+        if (_enemies.Any(e => e.HitPlayer))
+        {
+            _losses++;
+            OpenRoundDialog(false);
+            return;
+        }
         UpdateTargets();
     }
 
@@ -324,18 +335,15 @@ internal class GameCore : Game
         Regenerate();
     }
 
-    /// <summary>Guards fire (rifle2) on the frame they start engaging, if they are near enough to be heard.</summary>
+    /// <summary>Guards fire (rifle2) when they take a shot, if they are near enough to be heard.</summary>
     private void UpdateGuardShots()
     {
-        if (_wasEngaging.Length != _enemies.Count)
-            _wasEngaging = new bool[_enemies.Count];
-        for (var i = 0; i < _enemies.Count; i++)
-        {
-            var engaging = _enemies[i].State == EnemyState.Engaging;
-            if (engaging && !_wasEngaging[i] && Dist(_enemies[i].X, _enemies[i].Y) <= PingMaxRadius)
+        foreach (var e in _enemies)
+            if (e.FiredThisFrame && Dist(e.X, e.Y) <= PingMaxRadius)
+            {
                 PlayShot(_guardShot);
-            _wasEngaging[i] = engaging;
-        }
+                break;
+            }
     }
 
     private static void PlayShot(AudioClip clip)
@@ -357,7 +365,8 @@ internal class GameCore : Game
         var dy = MathF.Sin(_player.Facing);
         float x = _player.X, y = _player.Y;
         RangeTarget? hit = null;
-        for (var d = 0f; d < MaxShotRange && hit is null; d += 0.05f)
+        Enemy? guard = null;
+        for (var d = 0f; d < MaxShotRange && hit is null && guard is null; d += 0.05f)
         {
             x = _player.X + dx * d;
             y = _player.Y + dy * d;
@@ -366,10 +375,18 @@ internal class GameCore : Game
             if (!_map.InBounds(tx, ty) || !_map.IsFloor(tx, ty))
                 break;
             hit = _targets.FirstOrDefault(t => t.X == tx && t.Y == ty);
+            guard = _enemies.FirstOrDefault(e => !e.IsDead
+                && (e.X - x) * (e.X - x) + (e.Y - y) * (e.Y - y) <= _player.Radius * _player.Radius);
         }
 
         _tracerEnd = new Vector2(x, y);
         _tracerUntil = _clock + 0.06f;
+        if (guard is not null)
+        {
+            guard.Kill();
+            _enemies.Add(guard.SpawnReplacement(_combatRng));
+            return;
+        }
         if (!_rangeMode)
             return;
         if (hit is not null)
@@ -538,7 +555,7 @@ internal class GameCore : Game
         const float maxRange = 12f; // tiles; enemies farther than this aren't detected, at this distance the indicator is yellow
         Enemy? nearest = null;
         var best = float.MaxValue;
-        foreach (var e in _enemies)
+        foreach (var e in Alive)
         {
             var d = (e.X - _player.X) * (e.X - _player.X) + (e.Y - _player.Y) * (e.Y - _player.Y);
             if (d < best) { best = d; nearest = e; }
@@ -584,6 +601,12 @@ internal class GameCore : Game
 
             var enemyVisible = _revealEnemies || EnemyPinged(ei) || _fog.IsVisible((int)e.X, (int)e.Y);
 
+            if (e.IsDead)
+            {
+                if (enemyVisible)
+                    context.Circle(ShapeMode.Fill, ex, ey, _player.Radius * TileSize, BodyColor);
+                continue;
+            }
             if (_showAwareness && enemyVisible)
             {
                 var len = _enemyOptions.ConeLength * scale * TileSize;
@@ -647,7 +670,8 @@ internal class GameCore : Game
     /// <summary>Debug warning bar above the compass: fills as the most-aware enemy closes in on recognising the player.</summary>
     private void DrawAwarenessBar(RenderContext context, int vw, int vh)
     {
-        var level = _enemies.Count == 0 ? 0f : _enemies.Max(e => e.Awareness);
+        var live = Alive;
+        var level = live.Count == 0 ? 0f : live.Max(e => e.Awareness);
         const float w = 240, h = 10;
         var x = (vw - w) / 2f;
         var y = vh - CompassRadius * 2 - 50;
@@ -712,7 +736,7 @@ internal class GameCore : Game
         var found = _hostages.Count(h => h.IsFollowing);
         var lines = _rangeMode
             ? new[] { $"Targets hit: {_targetHits}", $"Shots: {_shots}  Missed: {_targetMisses}" }
-            : new[] { $"Hostages: {found}/{_hostages.Count}", $"Guards: {_enemies.Count}" };
+            : new[] { $"Hostages: {found}/{_hostages.Count}", $"Guards: {Alive.Count}" };
         context.Rectangle(ShapeMode.Fill, 6, vh - 54, 190, 48, HudBackColor);
         for (var i = 0; i < lines.Length; i++)
             context.DrawString(lines[i], 12, vh - 48 + i * 20, Color.White);
@@ -768,12 +792,12 @@ internal class GameCore : Game
             _guardBox = new Rectangle(x + 20, y + 106, w - 40, 36);
             DrawToggle(context, _guardBox, _guardIncreaseDue, _addGuard, "G",
                 _guardIncreaseDue
-                    ? $"Guards: {_enemies.Count} -> {_enemies.Count + (_addGuard ? 1 : 0)}"
-                    : $"Guards: {_enemies.Count} (no increase this round)");
+                    ? $"Guards: {Alive.Count} -> {Alive.Count + (_addGuard ? 1 : 0)}"
+                    : $"Guards: {Alive.Count} (no increase this round)");
             context.DrawString("Checked = add one more (click or press the key to toggle)", x + 20, y + 150, Color.Gray);
         }
         else
-            context.DrawString($"Hostages: {HostageTotal}   Guards: {_enemies.Count}", x + 20, y + 60, Color.White);
+            context.DrawString($"Hostages: {HostageTotal}   Guards: {Alive.Count}", x + 20, y + 60, Color.White);
 
         _startBox = new Rectangle(x + w - 240, y + h - 56, 220, 40);
         context.Rectangle(ShapeMode.Fill, _startBox.X, _startBox.Y, _startBox.Width, _startBox.Height, new Color(40, 130, 60));
@@ -797,10 +821,11 @@ internal class GameCore : Game
         _player = Player.SpawnRandom(_map, _seed);
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
         _hostages = _rangeMode ? Array.Empty<Hostage>() : HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
-        _enemies = _rangeMode ? Array.Empty<Enemy>() : EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies);
+        _enemies.Clear();
+        if (!_rangeMode)
+            _enemies.AddRange(EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies));
         _targets.Clear();
         _nextTargetAt = _clock + 1f;
-        _wasEngaging = Array.Empty<bool>();
         ResetPing();
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
