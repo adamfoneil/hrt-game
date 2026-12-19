@@ -49,7 +49,6 @@ internal class GameCore : Game
     private Difficulty _difficulty = Difficulty.Normal;
     private IReadOnlyList<Enemy> _enemies = Array.Empty<Enemy>();
     private bool _showAwareness = true;
-    private bool _showDashboard = true;
     private bool _revealEnemies;
     private bool _stealth;
 
@@ -89,8 +88,6 @@ internal class GameCore : Game
             Regenerate();
         else if (e.KeyCode == KeyCode.F1)
             _showAwareness = !_showAwareness;
-        else if (e.KeyCode == KeyCode.F2)
-            _showDashboard = !_showDashboard;
         else if (e.KeyCode == KeyCode.F4)
             _revealEnemies = !_revealEnemies;
         else if (e.KeyCode == KeyCode.F5)
@@ -210,10 +207,8 @@ internal class GameCore : Game
         DrawCompass(context, vw, vh);
         DrawAwarenessBar(context, vw, vh);
         DrawCounters(context, vh);
-        if (_showDashboard)
-            DrawDashboard(context, vw);
 
-        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F2 dashboard, F3 difficulty, F4 reveal enemies, F5 show hostage, mouse aim, Space/R new map, Esc quit)";
+        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, mouse aim, Space/R new map, Esc quit)";
     }
 
     /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
@@ -371,34 +366,6 @@ internal class GameCore : Game
         context.Rectangle(ShapeMode.Fill, x - 2, y - 2, w + 4, h + 4, HudBackColor);
         if (level > 0)
             context.Rectangle(ShapeMode.Fill, x, y, w * level, h, level >= 1f ? FacingColor : AlertColor);
-    }
-
-    private void DrawDashboard(RenderContext context, int vw)
-    {
-        var o = _enemyOptions;
-        var p = _stealthOptions;
-        var lines = new[]
-        {
-            "DEBUG (F1 awareness, F2 hide, F3 difficulty, F4 reveal, F5 hostage)",
-            $"Difficulty: {_difficulty}  reveal enemies: {(_revealEnemies ? "ON" : "off")}  show hostage: {(_showHostages ? "ON" : "off")}",
-            $"Patrols: {o.PatrolCount}  per patrol: {o.EnemiesPerPatrol}",
-            $"Cone: {o.ConeLength} long, {o.ConeWidth} wide",
-            $"Close circle: {o.CircleRadius}",
-            $"Recognition: {o.RecognitionTime}s",
-            $"Search: {o.SearchTime}s  lose sight: {o.LoseSightTime}s",
-            $"Patrol/search speed: {o.PatrolSpeed}/{o.SearchSpeed}",
-            $"Player mode: {(_stealth ? "SYSTEMATIC (stealth)" : "DYNAMIC (loud)")}",
-            $"Move speed: {(_stealth ? p.StealthSpeed : p.DynamicSpeed)}",
-            $"Detect radius: {p.DetectRadius(_stealth):0.##} (x{p.DetectScale(_stealth):0.##})",
-            $"Enemies: {_enemies.Count}  unalerted {_enemies.Count(e => e.State == EnemyState.Unalerted)}, "
-                + $"suspicious {_enemies.Count(e => e.State == EnemyState.Suspicious)}, "
-                + $"engaging {_enemies.Count(e => e.State == EnemyState.Engaging)}",
-        };
-        var width = 330;
-        var x = vw - width - 10;
-        context.Rectangle(ShapeMode.Fill, x - 6, 4, width + 12, lines.Length * 18 + 10, new Color(40, 40, 60));
-        for (var i = 0; i < lines.Length; i++)
-            context.DrawString(lines[i], x, 8 + i * 18, Color.White);
     }
 
     /// <summary>Top-left of the viewport in world pixels: follows the player, clamped to the map; centred if the map is smaller than the window.</summary>
