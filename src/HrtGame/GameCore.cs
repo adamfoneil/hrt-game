@@ -44,6 +44,18 @@ internal class GameCore : Game
     private static readonly Color NoiseEdge = new(80, 160, 255, 160);
     private static readonly Color AlertColor = new(255, 220, 0);
 
+    private const float PingArmSeconds = 6f;
+    private const float PingMaxRadius = 20f; // tiles
+    private const float PingSpeed = 24f; // tiles per second
+    private const float PingRevealSeconds = 1.5f;
+    private static readonly Color PingColor = new(255, 0, 255);
+    private static readonly Color PingMeterColor = new(255, 0, 255, 110);
+    private float _stillTime;
+    private float _clock;
+    private float _pingRadius = -1;
+    private float[] _enemyRevealUntil = Array.Empty<float>();
+    private float[] _hostageRevealUntil = Array.Empty<float>();
+
     private readonly PlayerStealthOptions _stealthOptions = new();
     private EnemyOptions _enemyOptions = EnemyOptions.For(Difficulty.Normal);
     private Difficulty _difficulty = Difficulty.Normal;
@@ -98,8 +110,51 @@ internal class GameCore : Game
             _enemyOptions = EnemyOptions.For(_difficulty);
             Regenerate();
         }
+        else if (e.KeyCode == KeyCode.Grave)
+            TryPing();
         else if (e.KeyCode == KeyCode.Escape)
             Quit();
+    }
+
+    private void TryPing()
+    {
+        if (_stillTime < PingArmSeconds || _pingRadius >= 0)
+            return;
+        _stillTime = 0;
+        _pingRadius = 0;
+        _enemyRevealUntil = new float[_enemies.Count];
+        _hostageRevealUntil = new float[_hostages.Count];
+    }
+
+    private void UpdatePing(float delta, bool moving)
+    {
+        _clock += delta;
+        _stillTime = moving ? 0 : Math.Min(PingArmSeconds, _stillTime + delta);
+        if (_pingRadius < 0)
+            return;
+
+        _pingRadius += PingSpeed * delta;
+        for (var i = 0; i < _enemies.Count && i < _enemyRevealUntil.Length; i++)
+            if (_enemyRevealUntil[i] == 0 && Dist(_enemies[i].X, _enemies[i].Y) <= _pingRadius)
+                _enemyRevealUntil[i] = _clock + PingRevealSeconds;
+        for (var i = 0; i < _hostages.Count && i < _hostageRevealUntil.Length; i++)
+            if (_hostageRevealUntil[i] == 0 && Dist(_hostages[i].X, _hostages[i].Y) <= _pingRadius)
+                _hostageRevealUntil[i] = _clock + PingRevealSeconds;
+        if (_pingRadius >= PingMaxRadius)
+            _pingRadius = -1;
+    }
+
+    private float Dist(float x, float y) => MathF.Sqrt((x - _player.X) * (x - _player.X) + (y - _player.Y) * (y - _player.Y));
+
+    private bool EnemyPinged(int i) => i < _enemyRevealUntil.Length && _enemyRevealUntil[i] > _clock;
+    private bool HostagePinged(int i) => i < _hostageRevealUntil.Length && _hostageRevealUntil[i] > _clock;
+
+    private void ResetPing()
+    {
+        _stillTime = 0;
+        _pingRadius = -1;
+        _enemyRevealUntil = Array.Empty<float>();
+        _hostageRevealUntil = Array.Empty<float>();
     }
 
     protected override void Update(float delta)
@@ -112,6 +167,7 @@ internal class GameCore : Game
         if (Keyboard.IsKeyDown(KeyCode.A)) dx -= 1;
         if (Keyboard.IsKeyDown(KeyCode.D)) dx += 1;
 
+        UpdatePing(delta, dx != 0 || dy != 0);
         if (dx != 0 || dy != 0)
         {
             var len = MathF.Sqrt(dx * dx + dy * dy);
@@ -196,9 +252,13 @@ internal class GameCore : Game
         context.Circle(ShapeMode.Fill, px, py, radius, PlayerColor);
         context.Circle(ShapeMode.Fill, px + dir.X * radius * 0.65f, py + dir.Y * radius * 0.65f, radius * 0.3f, FacingColor);
 
-        foreach (var h in _hostages)
+        if (_pingRadius >= 0)
+            DrawRing(context, px, py, _pingRadius * TileSize, PingColor);
+
+        for (var i = 0; i < _hostages.Count; i++)
         {
-            if (!h.IsFollowing && !_showHostages && !_fog.IsVisible((int)h.X, (int)h.Y))
+            var h = _hostages[i];
+            if (!h.IsFollowing && !_showHostages && !HostagePinged(i) && !_fog.IsVisible((int)h.X, (int)h.Y))
                 continue;
             context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, h.IsCaptured ? CapturedColor : HostageColor);
         }
@@ -208,7 +268,7 @@ internal class GameCore : Game
         DrawAwarenessBar(context, vw, vh);
         DrawCounters(context, vh);
 
-        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, mouse aim, Space/R new map, Esc quit)";
+        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still 6s), mouse aim, Space/R new map, Esc quit)";
     }
 
     /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
@@ -241,8 +301,26 @@ internal class GameCore : Game
         }
 
         DrawHostileIndicator(context, cx, cy);
+        DrawPingMeter(context, cx, cy);
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, state.InRange ? litColor : HudOffColor);
+    }
+
+    /// <summary>Subtle magenta progress ring around the compass; fills while standing still and turns solid when a ping is armed.</summary>
+    private void DrawPingMeter(RenderContext context, float cx, float cy)
+    {
+        var r = CompassRadius + 12;
+        var progress = Math.Clamp(_stillTime / PingArmSeconds, 0f, 1f);
+        var armed = progress >= 1f;
+        var color = armed ? PingColor : PingMeterColor;
+        const int segs = 96;
+        var count = (int)(segs * progress);
+        for (var i = 0; i < count; i++)
+        {
+            var a0 = -MathF.PI / 2 + 2 * MathF.PI * i / segs;
+            var a1 = -MathF.PI / 2 + 2 * MathF.PI * (i + 1) / segs;
+            context.Line(cx + MathF.Cos(a0) * r, cy + MathF.Sin(a0) * r, cx + MathF.Cos(a1) * r, cy + MathF.Sin(a1) * r, color);
+        }
     }
 
     /// <summary>Middle ring of the compass: lights the quadrant of the nearest enemy, yellow (far) to red (close).</summary>
@@ -289,12 +367,13 @@ internal class GameCore : Game
     private void DrawEnemies(RenderContext context, Vector2 cam)
     {
         var scale = _stealthOptions.DetectScale(_stealth);
-        foreach (var e in _enemies)
+        for (var ei = 0; ei < _enemies.Count; ei++)
         {
+            var e = _enemies[ei];
             var ex = e.X * TileSize - cam.X;
             var ey = e.Y * TileSize - cam.Y;
 
-            var enemyVisible = _revealEnemies || _fog.IsVisible((int)e.X, (int)e.Y);
+            var enemyVisible = _revealEnemies || EnemyPinged(ei) || _fog.IsVisible((int)e.X, (int)e.Y);
 
             if (_showAwareness && enemyVisible)
             {
@@ -417,6 +496,7 @@ internal class GameCore : Game
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
         _hostages = HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
         _enemies = EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies);
+        ResetPing();
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
     }
