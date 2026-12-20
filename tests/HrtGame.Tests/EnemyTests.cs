@@ -9,8 +9,8 @@ public class EnemyTests
     {
         var map = new TileMap(40, 9);
         for (var y = 1; y < 8; y++)
-        for (var x = 1; x < 39; x++)
-            map[x, y] = Tile.Floor;
+            for (var x = 1; x < 39; x++)
+                map[x, y] = Tile.Floor;
         return map;
     }
 

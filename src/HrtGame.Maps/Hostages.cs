@@ -275,9 +275,9 @@ public readonly record struct LevelExit(int X, int Y)
     {
         var tiles = new List<(int X, int Y, float D)>();
         for (var y = 0; y < map.Height; y++)
-        for (var x = 0; x < map.Width; x++)
-            if (map.IsFloor(x, y))
-                tiles.Add((x, y, MathF.Sqrt((x - startX) * (x - startX) + (y - startY) * (y - startY))));
+            for (var x = 0; x < map.Width; x++)
+                if (map.IsFloor(x, y))
+                    tiles.Add((x, y, MathF.Sqrt((x - startX) * (x - startX) + (y - startY) * (y - startY))));
         if (tiles.Count == 0)
             return new LevelExit(startX, startY);
 
@@ -309,9 +309,9 @@ public static class HostageSystem
     {
         var candidates = new List<(int X, int Y)>();
         for (var y = 0; y < map.Height; y++)
-        for (var x = 0; x < map.Width; x++)
-            if (map.IsFloor(x, y) && !(x == excludeX && y == excludeY))
-                candidates.Add((x, y));
+            for (var x = 0; x < map.Width; x++)
+                if (map.IsFloor(x, y) && !(x == excludeX && y == excludeY))
+                    candidates.Add((x, y));
 
         var rng = new Random(unchecked(seed * 31 + 0x4057A6E));
         var result = new List<Hostage>();

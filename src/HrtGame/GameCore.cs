@@ -1,11 +1,11 @@
-using System.Drawing;
-using System.Numerics;
 using Chroma;
 using Chroma.Audio.Sources;
 using Chroma.ContentManagement;
 using Chroma.Graphics;
 using Chroma.Input;
 using HrtGame.Maps;
+using System.Drawing;
+using System.Numerics;
 using Color = Chroma.Graphics.Color;
 
 namespace HrtGame;
@@ -438,16 +438,16 @@ internal class GameCore : Game
         var y1 = Math.Min(_map.Height - 1, (int)MathF.Floor((cam.Y + vh - HudHeight) / TileSize));
 
         for (var y = y0; y <= y1; y++)
-        for (var x = x0; x <= x1; x++)
-        {
-            if (!_fog.IsExplored(x, y))
-                continue;
-            var lit = _fog.IsVisible(x, y);
-            var color = _map.IsFloor(x, y)
-                ? (lit ? FloorColor : DimFloorColor)
-                : (lit ? WallColor : DimWallColor);
-            context.Rectangle(ShapeMode.Fill, x * TileSize - cam.X, y * TileSize - cam.Y, TileSize, TileSize, color);
-        }
+            for (var x = x0; x <= x1; x++)
+            {
+                if (!_fog.IsExplored(x, y))
+                    continue;
+                var lit = _fog.IsVisible(x, y);
+                var color = _map.IsFloor(x, y)
+                    ? (lit ? FloorColor : DimFloorColor)
+                    : (lit ? WallColor : DimWallColor);
+                context.Rectangle(ShapeMode.Fill, x * TileSize - cam.X, y * TileSize - cam.Y, TileSize, TileSize, color);
+            }
 
         // Like hostages, the exit is only drawn while it is in the player's line of sight.
         if (_fog.IsVisible(_exit.X, _exit.Y))
@@ -700,10 +700,10 @@ internal class GameCore : Game
     private bool AllRescued => _hostages.Count > 0 && _hostages.All(h => h.IsFollowing);
     private bool HasCapturedHostage => _hostages.Any(h => h.IsCaptured);
 
-    private int HostageTotal =>     HostageCount + _extraHostages;
-        private int ExtraEnemies => _extraGuards;
+    private int HostageTotal => HostageCount + _extraHostages;
+    private int ExtraEnemies => _extraGuards;
 
-    private void DrawReticle(RenderContext context)
+    private static void DrawReticle(RenderContext context)
     {
         var m = Mouse.GetPosition();
         const float r = 10, gap = 4, len = 8;

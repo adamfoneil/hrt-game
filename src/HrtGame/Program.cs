@@ -7,8 +7,8 @@ using HrtGame.Maps;
 int? seed = args.Length > 0 && int.TryParse(args[0], out var s) ? s : null;
 var options = new MazeOptions
 {
-    CellsX = args.Length > 1 && int.TryParse(args[1], out var cx) &&     cx > 0 ? cx : 20,
-        CellsY = args.Length > 2 && int.TryParse(args[2], out var cy) && cy > 0 ? cy : 14,
+    CellsX = args.Length > 1 && int.TryParse(args[1], out var cx) && cx > 0 ? cx : 20,
+    CellsY = args.Length > 2 && int.TryParse(args[2], out var cy) && cy > 0 ? cy : 14,
 };
 var vision = args.Length > 3 && float.TryParse(args[3], System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : 5f;
 

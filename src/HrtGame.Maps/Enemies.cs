@@ -397,14 +397,14 @@ public static class EnemySystem
     /// Builds patrols at random places (reproducible per seed), away from the player's start.
     /// Each patrol is a closed circuit through several random waypoints, walked by all its enemies at spaced offsets.
     /// </summary>
-    public static IReadOnlyList<Enemy> Spawn(TileMap map, int seed, EnemyOptions o,     float playerX, float playerY, int extraEnemies = 0)
+    public static IReadOnlyList<Enemy> Spawn(TileMap map, int seed, EnemyOptions o, float playerX, float playerY, int extraEnemies = 0)
     {
         var rng = new Random(unchecked(seed * 17 + 0x3E4E3));
         var floors = new List<(int X, int Y)>();
         for (var y = 0; y < map.Height; y++)
-        for (var x = 0; x < map.Width; x++)
-            if (map.IsFloor(x, y))
-                floors.Add((x, y));
+            for (var x = 0; x < map.Width; x++)
+                if (map.IsFloor(x, y))
+                    floors.Add((x, y));
 
         // Randomise the safe distance (12..20 tiles by default) so patrols aren't always equally far away.
         var minDistance = o.MinSpawnDistance * (1f + (float)rng.NextDouble() * 0.65f);

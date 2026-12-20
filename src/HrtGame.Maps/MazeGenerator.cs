@@ -45,8 +45,8 @@ public static class MazeGenerator
         var map = new TileMap(colX[^1] + 1, rowY[^1] + 1);
 
         for (var cy = 0; cy < ny; cy++)
-        for (var cx = 0; cx < nx; cx++)
-            Fill(map, colX[cx], rowY[cy], colW[cx], rowH[cy]);
+            for (var cx = 0; cx < nx; cx++)
+                Fill(map, colX[cx], rowY[cy], colW[cx], rowH[cy]);
 
         // Randomised DFS spanning tree over the cell lattice.
         var visited = new bool[nx * ny];
@@ -81,13 +81,13 @@ public static class MazeGenerator
 
         // Extra openings to create loops (right/down neighbours; already-open walls stay open).
         for (var cy = 0; cy < ny; cy++)
-        for (var cx = 0; cx < nx; cx++)
-        {
-            if (cx + 1 < nx && rng.NextDouble() < options.LoopChance)
-                Connect(map, rng, options.MinCorridorWidth, colX, rowY, colW, rowH, cx, cy, cx + 1, cy);
-            if (cy + 1 < ny && rng.NextDouble() < options.LoopChance)
-                Connect(map, rng, options.MinCorridorWidth, colX, rowY, colW, rowH, cx, cy, cx, cy + 1);
-        }
+            for (var cx = 0; cx < nx; cx++)
+            {
+                if (cx + 1 < nx && rng.NextDouble() < options.LoopChance)
+                    Connect(map, rng, options.MinCorridorWidth, colX, rowY, colW, rowH, cx, cy, cx + 1, cy);
+                if (cy + 1 < ny && rng.NextDouble() < options.LoopChance)
+                    Connect(map, rng, options.MinCorridorWidth, colX, rowY, colW, rowH, cx, cy, cx, cy + 1);
+            }
 
         return map;
     }
@@ -127,8 +127,8 @@ public static class MazeGenerator
     private static void Fill(TileMap map, int x, int y, int w, int h)
     {
         for (var j = y; j < y + h; j++)
-        for (var i = x; i < x + w; i++)
-            map[i, j] = Tile.Floor;
+            for (var i = x; i < x + w; i++)
+                map[i, j] = Tile.Floor;
     }
 
     private static void Connect(TileMap map, Random rng, int minWidth, int[] colX, int[] rowY, int[] colW, int[] rowH,

@@ -31,20 +31,20 @@ public sealed class FogOfWar
         int ox = (int)MathF.Floor(originX), oy = (int)MathF.Floor(originY);
 
         for (var y = oy - r; y <= oy + r; y++)
-        for (var x = ox - r; x <= ox + r; x++)
-        {
-            if (!_map.InBounds(x, y))
-                continue;
-            var dx = x + 0.5f - originX;
-            var dy = y + 0.5f - originY;
-            if (dx * dx + dy * dy > Radius * Radius)
-                continue;
-            if (!HasLineOfSight(_map, originX, originY, x, y))
-                continue;
-            var i = y * _map.Width + x;
-            _visible[i] = true;
-            _explored[i] = true;
-        }
+            for (var x = ox - r; x <= ox + r; x++)
+            {
+                if (!_map.InBounds(x, y))
+                    continue;
+                var dx = x + 0.5f - originX;
+                var dy = y + 0.5f - originY;
+                if (dx * dx + dy * dy > Radius * Radius)
+                    continue;
+                if (!HasLineOfSight(_map, originX, originY, x, y))
+                    continue;
+                var i = y * _map.Width + x;
+                _visible[i] = true;
+                _explored[i] = true;
+            }
     }
 
     /// <summary>

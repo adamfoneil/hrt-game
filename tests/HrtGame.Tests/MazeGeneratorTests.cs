@@ -26,17 +26,17 @@ public class MazeGeneratorTests
             var map = MazeGenerator.Generate(seed);
             Assert.True(map.IsFullyConnected(), $"seed {seed}");
             for (var y = 0; y < map.Height; y++)
-            for (var x = 0; x < map.Width; x++)
-            {
-                if (!map.IsFloor(x, y))
-                    continue;
-                var inBlock = false;
-                for (var oy = -1; oy <= 0 && !inBlock; oy++)
-                for (var ox = -1; ox <= 0 && !inBlock; ox++)
-                    inBlock = map.IsFloor(x + ox, y + oy) && map.IsFloor(x + ox + 1, y + oy)
-                        && map.IsFloor(x + ox, y + oy + 1) && map.IsFloor(x + ox + 1, y + oy + 1);
-                Assert.True(inBlock, $"narrow passage at {x},{y} seed {seed}");
-            }
+                for (var x = 0; x < map.Width; x++)
+                {
+                    if (!map.IsFloor(x, y))
+                        continue;
+                    var inBlock = false;
+                    for (var oy = -1; oy <= 0 && !inBlock; oy++)
+                        for (var ox = -1; ox <= 0 && !inBlock; ox++)
+                            inBlock = map.IsFloor(x + ox, y + oy) && map.IsFloor(x + ox + 1, y + oy)
+                                && map.IsFloor(x + ox, y + oy + 1) && map.IsFloor(x + ox + 1, y + oy + 1);
+                    Assert.True(inBlock, $"narrow passage at {x},{y} seed {seed}");
+                }
         }
     }
 
@@ -172,8 +172,8 @@ public class MazeGeneratorTests
     {
         var chars = new char[m.Width * m.Height];
         for (var y = 0; y < m.Height; y++)
-        for (var x = 0; x < m.Width; x++)
-            chars[y * m.Width + x] = m.IsFloor(x, y) ? '.' : '#';
+            for (var x = 0; x < m.Width; x++)
+                chars[y * m.Width + x] = m.IsFloor(x, y) ? '.' : '#';
         return $"{m.Width}x{m.Height}:{new string(chars)}";
     }
 }
