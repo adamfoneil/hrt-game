@@ -32,7 +32,7 @@ jobs:
       - name: Test
         run: dotnet test
 
-      - name: Build installer
+      - name: Build Windows installer
         shell: pwsh
         run: ./installer/build-installer.ps1 -Version ${{ steps.version.outputs.value }}
 
