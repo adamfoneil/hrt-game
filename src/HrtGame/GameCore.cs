@@ -36,6 +36,7 @@ internal class GameCore : Game
     private int _extraGuards;
     private bool _dialogOpen;
     private bool _lastWon;
+    private bool _friendlyFire;
     private bool _guardIncreaseDue;
     private bool _addHostage = true;
     private bool _addGuard = true;
@@ -646,7 +647,7 @@ internal class GameCore : Game
                         {
                             EventLog.Write(_clock, "Hostage shot by player - mission failed", shotHostage.X, shotHostage.Y);
                             _losses++;
-                            OpenRoundDialog(false);
+                                                        OpenRoundDialog(false, friendlyFire: true);
                             return;
                         }
         if (guard is not null)
@@ -1228,9 +1229,10 @@ internal class GameCore : Game
     }
 
 
-    private void OpenRoundDialog(bool won)
+    private void OpenRoundDialog(bool won, bool friendlyFire = false)
     {
         _lastWon = won;
+        _friendlyFire = friendlyFire;
         EventLog.Write(_clock, $"Level ended: {(won ? "WIN" : "LOSS")} (seed {_seed})", _player.X, _player.Y);
         // Guards grow every second round, matching the original (round - 1) / 2 rule.
         _guardIncreaseDue = won && _round / 2 > (_round - 1) / 2;
@@ -1259,7 +1261,7 @@ internal class GameCore : Game
         var y = (vh - h) / 2;
         context.Rectangle(ShapeMode.Fill, x, y, w, h, new Color(20, 20, 30, 240));
         context.Rectangle(ShapeMode.Stroke, x, y, w, h, Color.White);
-        context.DrawString(_lastWon ? $"Round {_round} won!" : "Round lost", x + 20, y + 16, Color.White);
+        context.DrawString(_lastWon ? $"Round {_round} won!" : _friendlyFire ? "Round lost - friendly fire: you shot a hostage" : "Round lost", x + 20, y + 16, _friendlyFire ? new Color(255, 80, 80) : Color.White);
 
         _hostageBox = _guardBox = Rectangle.Empty;
         if (_firefightMode)
