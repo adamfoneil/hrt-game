@@ -6,7 +6,6 @@ public sealed class FogOfWar
     private readonly TileMap _map;
     private readonly bool[] _visible;
     private readonly bool[] _explored;
-    private readonly bool[] _lookVisible;
 
     public FogOfWar(TileMap map, float radius = 5f)
     {
@@ -14,73 +13,55 @@ public sealed class FogOfWar
         Radius = radius;
         _visible = new bool[map.Width * map.Height];
         _explored = new bool[map.Width * map.Height];
-        _lookVisible = new bool[map.Width * map.Height];
     }
 
     /// <summary>Vision radius in tiles.</summary>
     public float Radius { get; set; }
 
-    /// <summary>True if the tile is seen from the player or from the temporary far-look point.</summary>
-    public bool IsVisible(int x, int y) => _map.InBounds(x, y) && (_visible[y * _map.Width + x] || _lookVisible[y * _map.Width + x]);
-
-    /// <summary>True if the tile is visible only because of the far-look; such tiles are forgotten when looking stops.</summary>
-    public bool IsLookVisible(int x, int y) => _map.InBounds(x, y) && _lookVisible[y * _map.Width + x];
+    /// <summary>True if the tile is seen from the player.</summary>
+    public bool IsVisible(int x, int y) => _map.InBounds(x, y) && _visible[y * _map.Width + x];
 
     public bool IsExplored(int x, int y) => _map.InBounds(x, y) && _explored[y * _map.Width + x];
 
     /// <summary>Exact visible area from the player, or null before the first update.</summary>
     public VisibilityPolygon? VisiblePolygon { get; private set; }
 
-    /// <summary>Exact visible area from the far-look point, or null when not looking.</summary>
-    public VisibilityPolygon? LookPolygon { get; private set; }
-
     /// <summary>Recomputes visibility from a position in tile units; visible tiles become explored.</summary>
-    public void Update(float originX, float originY)
+    public void Update(float originX, float originY, float? facing = null)
     {
         Array.Clear(_visible);
-        VisiblePolygon = VisibilityPolygon.Compute(_map, originX, originY, Radius);
-        Mark(VisiblePolygon, _visible, _explored);
+        VisiblePolygon = VisibilityPolygon.Compute(_map, originX, originY, Radius, facing);
+        Mark(VisiblePolygon);
     }
 
-    /// <summary>Reveals tiles around a far-look point without marking them explored.</summary>
-    public void UpdateLook(float originX, float originY)
+    private void Mark(VisibilityPolygon poly)
     {
-        Array.Clear(_lookVisible);
-        LookPolygon = VisibilityPolygon.Compute(_map, originX, originY, Radius);
-        Mark(LookPolygon, _lookVisible, null);
-    }
+        float minX = poly.Origin.X, maxX = minX, minY = poly.Origin.Y, maxY = minY;
+        foreach (var p in poly.Points)
+        {
+            minX = MathF.Min(minX, p.X);
+            maxX = MathF.Max(maxX, p.X);
+            minY = MathF.Min(minY, p.Y);
+            maxY = MathF.Max(maxY, p.Y);
+        }
 
-    public void ClearLook()
-    {
-        Array.Clear(_lookVisible);
-        LookPolygon = null;
-    }
-
-    private void Mark(VisibilityPolygon poly, bool[] visible, bool[]? explored)
-    {
-        var r = (int)MathF.Ceiling(Radius);
-        int ox = (int)MathF.Floor(poly.Origin.X), oy = (int)MathF.Floor(poly.Origin.Y);
-
-        for (var y = oy - r; y <= oy + r; y++)
-            for (var x = ox - r; x <= ox + r; x++)
+        for (var y = (int)MathF.Floor(minY); y <= (int)MathF.Floor(maxY); y++)
+            for (var x = (int)MathF.Floor(minX); x <= (int)MathF.Floor(maxX); x++)
             {
                 if (!_map.IsFloor(x, y) || !TileTouches(poly, x, y))
                     continue;
                 var i = y * _map.Width + x;
-                visible[i] = true;
-                if (explored is not null)
-                    explored[i] = true;
+                _visible[i] = true;
+                _explored[i] = true;
             }
 
         foreach (var (x, y) in poly.Walls)
         {
             var i = y * _map.Width + x;
-            visible[i] = true;
-            if (explored is not null)
-                explored[i] = true;
+            _visible[i] = true;
+            _explored[i] = true;
         }
     }
-
     /// <summary>True if the tile centre or any corner lies inside the polygon.</summary>
     private static bool TileTouches(VisibilityPolygon poly, int x, int y) =>
         poly.Contains(x + 0.5f, y + 0.5f)

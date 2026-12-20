@@ -15,18 +15,18 @@ public class FogOfWarTests
     }
 
     [Fact]
-    public void Look_reveals_distant_tiles_without_exploring_them_and_is_forgotten()
+    public void Facing_extends_view_forward_to_the_wall_with_the_same_width()
     {
-        var fog = new FogOfWar(OpenMap(), 3f);
-        fog.Update(2.5f, 5.5f);
-        fog.UpdateLook(30.5f, 5.5f);
+        var map = OpenMap();
+        map[20, 5] = Tile.Wall;
+        var fog = new FogOfWar(map, 3f);
+        fog.Update(2.5f, 5.5f, 0f);
 
-        Assert.True(fog.IsVisible(30, 5));
-        Assert.True(fog.IsLookVisible(30, 5));
-        Assert.False(fog.IsExplored(30, 5));
-
-        fog.ClearLook();
-        Assert.False(fog.IsVisible(30, 5));
-        Assert.False(fog.IsExplored(30, 5));
+        Assert.True(fog.IsVisible(19, 5));
+        Assert.True(fog.IsVisible(20, 5));
+        Assert.False(fog.IsVisible(21, 5));
+        Assert.True(fog.IsVisible(15, 7));
+        Assert.False(fog.IsVisible(15, 9));
+        Assert.False(fog.IsVisible(2, 9));
     }
 }

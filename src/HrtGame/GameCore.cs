@@ -312,43 +312,7 @@ internal class GameCore : Game
             StartNextRound();
     }
 
-    private const float LookGain = 3f; // extra camera travel per pixel of reticle offset from the view centre
     private const float SpreadPerTile = 0.04f; // shot scatter radius (tiles) per tile of reticle distance
-    private bool _looking;
-    private float _lookX, _lookY;
-
-    /// <summary>
-    /// While right mouse is held the camera pans toward the reticle, stopping at the first wall between it and the player.
-    /// </summary>
-    private void UpdateLook(Vector2 mouse, float delta)
-    {
-        var wasLooking = _looking;
-        _looking = Mouse.IsButtonDown(MouseButton.Right);
-        if (!_looking)
-            return;
-        var tx = _player.X + (mouse.X - Window.Size.Width / 2f) * LookGain / TileSize;
-        var ty = _player.Y + (mouse.Y - (Window.Size.Height - HudHeight) / 2f) * LookGain / TileSize;
-        float dx = tx - _player.X, dy = ty - _player.Y;
-        var steps = Math.Max(1, (int)MathF.Ceiling(MathF.Max(MathF.Abs(dx), MathF.Abs(dy)) * 4));
-        float gx = _player.X, gy = _player.Y;
-        for (var s = 1; s <= steps; s++)
-        {
-            float x = _player.X + dx * s / steps, y = _player.Y + dy * s / steps;
-            // Slide along walls instead of stopping, so the target moves smoothly with the mouse.
-            if (IsOpen(x, y)) { gx = x; gy = y; }
-            else if (IsOpen(x, gy)) gx = x;
-            else if (IsOpen(gx, y)) gy = y;
-            else break;
-        }
-        if (!wasLooking)
-            (_lookX, _lookY) = (_player.X, _player.Y);
-        var k = 1f - MathF.Exp(-14f * delta);
-        _lookX += (gx - _lookX) * k;
-        _lookY += (gy - _lookY) * k;
-
-        bool IsOpen(float x, float y) => _map.IsFloor((int)MathF.Floor(x), (int)MathF.Floor(y));
-    }
-
     /// <summary>Radius in tiles of the circle a shot can land in around the reticle; grows with distance.</summary>
     private float AimSpread(float reticleX, float reticleY)
     {
@@ -533,7 +497,6 @@ internal class GameCore : Game
     {
         if (_menuOpen || _dialogOpen)
         {
-            _looking = false;
             return;
         }
 
@@ -558,18 +521,13 @@ internal class GameCore : Game
         }
 
         var mouse = Mouse.GetPosition();
-        UpdateLook(mouse, delta);
         var cam = CameraOffset();
         if (SnapAimActive && SnapTarget() is { } snap)
             _player.AimAt(snap.X, snap.Y);
         else
             _player.AimAt((mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize);
         CollectPowerups();
-        _fog.Update(_player.X, _player.Y);
-        if (_looking)
-            _fog.UpdateLook(_lookX, _lookY);
-        else
-            _fog.ClearLook();
+        _fog.Update(_player.X, _player.Y, _player.Facing);
 
         foreach (var h in _hostages)
         {
@@ -829,7 +787,6 @@ internal class GameCore : Game
             }
 
         DrawVisible(context, _fog.VisiblePolygon, cam);
-        DrawVisible(context, _fog.LookPolygon, cam);
 
         // Like hostages, the exit is only drawn while it is in the player's line of sight.
         if (_fog.IsVisible(_exit.X, _exit.Y))
@@ -1165,8 +1122,8 @@ internal class GameCore : Game
     private Vector2 CameraOffset()
     {
         return new Vector2(
-            Axis((_looking ? _lookX : _player.X) * TileSize, _map.Width * TileSize, Window.Size.Width),
-            Axis((_looking ? _lookY : _player.Y) * TileSize, _map.Height * TileSize, Window.Size.Height - HudHeight));
+            Axis(_player.X * TileSize, _map.Width * TileSize, Window.Size.Width),
+            Axis(_player.Y * TileSize, _map.Height * TileSize, Window.Size.Height - HudHeight));
 
         static float Axis(float target, float worldSize, float viewSize)
         {

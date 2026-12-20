@@ -19,14 +19,28 @@ public sealed class VisibilityPolygon
     private const float AngleEpsilon = 1e-4f;
     private const int ArcSamples = 96;
 
-    public static VisibilityPolygon Compute(TileMap map, float originX, float originY, float radius)
+    /// <summary>
+    /// Computes the visible area. With a <paramref name="facing"/> angle, the view is the circle of <paramref name="radius"/>
+    /// plus a forward strip of the same width (2 × radius) that extends until a wall blocks it.
+    /// </summary>
+    public static VisibilityPolygon Compute(TileMap map, float originX, float originY, float radius, float? facing = null)
     {
         var angles = new List<float>();
         for (var i = 0; i < ArcSamples; i++)
             angles.Add(i * MathF.Tau / ArcSamples - MathF.PI);
 
+        var reach = facing is null ? radius : MathF.Max(map.Width, map.Height);
+        if (facing is { } f0)
+            foreach (var side in new[] { -MathF.PI / 2, MathF.PI / 2 })
+            {
+                var a = MathF.Atan2(MathF.Sin(f0 + side), MathF.Cos(f0 + side));
+                angles.Add(a - AngleEpsilon);
+                angles.Add(a);
+                angles.Add(a + AngleEpsilon);
+            }
+
         // Rays through every corner of a wall tile that borders floor, nudged either side, produce crisp shadows.
-        var r = (int)MathF.Ceiling(radius) + 1;
+        var r = (int)MathF.Ceiling(reach) + 1;
         int ox = (int)MathF.Floor(originX), oy = (int)MathF.Floor(originY);
         for (var y = oy - r; y <= oy + r; y++)
             for (var x = ox - r; x <= ox + r; x++)
@@ -37,7 +51,7 @@ public sealed class VisibilityPolygon
                 {
                     var dx = x + (c & 1) - originX;
                     var dy = y + (c >> 1) - originY;
-                    if (dx * dx + dy * dy > (radius + 1.5f) * (radius + 1.5f))
+                    if (dx * dx + dy * dy > (reach + 1.5f) * (reach + 1.5f))
                         continue;
                     var a = MathF.Atan2(dy, dx);
                     angles.Add(a - AngleEpsilon);
@@ -52,7 +66,14 @@ public sealed class VisibilityPolygon
         var walls = new HashSet<(int, int)>();
         foreach (var a in angles)
         {
-            var (dist, wall) = Cast(map, originX, originY, MathF.Cos(a), MathF.Sin(a), radius);
+            var max = radius;
+            if (facing is { } f)
+            {
+                var rel = a - f;
+                if (MathF.Cos(rel) > 0)
+                    max = MathF.Min(reach, MathF.Max(radius, radius / MathF.Max(MathF.Abs(MathF.Sin(rel)), 1e-4f)));
+            }
+            var (dist, wall) = Cast(map, originX, originY, MathF.Cos(a), MathF.Sin(a), max);
             points.Add(new Vector2(originX + MathF.Cos(a) * dist, originY + MathF.Sin(a) * dist));
             if (wall is { } w)
                 walls.Add(w);
