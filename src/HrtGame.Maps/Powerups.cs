@@ -3,6 +3,7 @@ namespace HrtGame.Maps;
 public enum PowerupKind
 {
     SnapAim,
+    Drone,
 }
 
 /// <summary>A pickup lying on a floor tile.</summary>
@@ -11,6 +12,7 @@ public sealed record Powerup(int X, int Y, PowerupKind Kind);
 public static class PowerupSystem
 {
     public const int DefaultSnapAimCount = 2;
+    public const int DefaultDroneCount = 1;
 
     /// <summary>Seconds snap aim stays active once used.</summary>
     public const float SnapAimSeconds = 30f;

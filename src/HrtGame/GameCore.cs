@@ -76,6 +76,16 @@ internal class GameCore : Game
     private float _snapAimUntil;
     private bool SnapAimActive => _snapAimUntil > _clock;
 
+    private const float DroneSize = 15f; // pixels
+    private const float DroneRevealSeconds = 4f;
+    private static readonly Color DroneColor = new(150, 150, 150);
+    private bool _droneActive;
+    private float _droneX, _droneY;
+    private float _dronePathAt;
+    private List<(float X, float Y)> _dronePath = new();
+    private readonly Dictionary<Enemy, float> _droneSeen = new();
+    private readonly Dictionary<Enemy, float> _droneRevealUntil = new();
+
     private const float FireInterval = 0.25f;
     private const float TargetLifetime = 4f;
     private const int MaxTargets = 4;
@@ -286,7 +296,84 @@ internal class GameCore : Game
                 return;
             _snapAimUntil = _clock + PowerupSystem.SnapAimSeconds;
         }
+        else if (kind == PowerupKind.Drone)
+        {
+            if (_droneActive)
+                return;
+            _droneActive = true;
+            (_droneX, _droneY) = (_player.X, _player.Y);
+            _dronePathAt = 0;
+            _dronePath.Clear();
+            _droneSeen.Clear();
+        }
         _slots[slot] = null;
+    }
+
+    /// <summary>The drone trails the nearest live guard at patrol speed until a guard sees and shoots it.</summary>
+    private void UpdateDrone(float delta)
+    {
+        if (!_droneActive)
+            return;
+
+        Enemy? target = null;
+        var best = float.MaxValue;
+        foreach (var e in _enemies)
+        {
+            if (e.IsDead)
+                continue;
+            var d = (e.X - _droneX) * (e.X - _droneX) + (e.Y - _droneY) * (e.Y - _droneY);
+            if (d < best) { best = d; target = e; }
+        }
+
+        if (target is not null)
+        {
+            if (_clock >= _dronePathAt)
+            {
+                _dronePathAt = _clock + 0.5f;
+                _dronePath = Pathfinder.FindPath(_map, (int)MathF.Floor(_droneX), (int)MathF.Floor(_droneY),
+                    (int)MathF.Floor(target.X), (int)MathF.Floor(target.Y));
+            }
+            var remaining = _enemyOptions.PatrolSpeed * delta;
+            while (remaining > 0)
+            {
+                var (wx, wy) = _dronePath.Count > 0 ? _dronePath[0] : (target.X, target.Y);
+                float dx = wx - _droneX, dy = wy - _droneY;
+                var dist = MathF.Sqrt(dx * dx + dy * dy);
+                if (dist <= remaining)
+                {
+                    (_droneX, _droneY) = (wx, wy);
+                    remaining -= dist;
+                    if (_dronePath.Count == 0)
+                        break;
+                    _dronePath.RemoveAt(0);
+                }
+                else
+                {
+                    _droneX += dx / dist * remaining;
+                    _droneY += dy / dist * remaining;
+                    break;
+                }
+            }
+        }
+
+        foreach (var g in _enemies)
+        {
+            if (g.IsDead || !g.Detects(_map, _droneX, _droneY, _enemyOptions, 1f))
+            {
+                _droneSeen.Remove(g);
+                continue;
+            }
+            var seen = _droneSeen.GetValueOrDefault(g) + delta;
+            _droneSeen[g] = seen;
+            if (seen < _enemyOptions.ReactionTime)
+                continue;
+            PlayShot(_guardShot);
+            _droneRevealUntil[g] = _clock + DroneRevealSeconds;
+            EventLog.Write(_clock, "Drone shot down by guard", g.X, g.Y);
+            _droneActive = false;
+            _droneSeen.Clear();
+            break;
+        }
     }
 
     private void CollectPowerups()
@@ -457,6 +544,7 @@ internal class GameCore : Game
             enemy.NoticeBodies(_map, _enemies, _player.X, _player.Y, _enemyOptions);
         }
         UpdateGuardShots();
+        UpdateDrone(delta);
         if (_enemies.Any(e => e.HitPlayer))
         {
             EventLog.Write(_clock, "Player killed by guard", _player.X, _player.Y);
@@ -666,7 +754,7 @@ internal class GameCore : Game
 
         foreach (var p in _powerups)
             if (_fog.IsVisible(p.X, p.Y))
-                DrawPowerupIcon(context, p.X * TileSize - cam.X, p.Y * TileSize - cam.Y, TileSize);
+                DrawPowerupIcon(context, p.X * TileSize - cam.X, p.Y * TileSize - cam.Y, TileSize, p.Kind);
 
         var px = _player.X * TileSize - cam.X;
         var py = _player.Y * TileSize - cam.Y;
@@ -687,6 +775,8 @@ internal class GameCore : Game
         }
 
         DrawEnemies(context, cam);
+        if (_droneActive)
+            context.Rectangle(ShapeMode.Fill, _droneX * TileSize - cam.X - DroneSize / 2, _droneY * TileSize - cam.Y - DroneSize / 2, DroneSize, DroneSize, DroneColor);
         foreach (var t in _targets)
         {
             var tx = t.X * TileSize - cam.X;
@@ -778,11 +868,24 @@ internal class GameCore : Game
         DrawProgressArc(context, cx, cy, CompassRadius + 20, Math.Clamp(remaining, 0f, 1f), PowerupColor);
     }
 
-    /// <summary>Gold tile with a black target reticle.</summary>
-    private static void DrawPowerupIcon(RenderContext context, float x, float y, float size)
+    /// <summary>Gold tile: a black target reticle for snap aim, a black drone box with rotors for the drone.</summary>
+    private static void DrawPowerupIcon(RenderContext context, float x, float y, float size, PowerupKind kind)
     {
         context.Rectangle(ShapeMode.Fill, x, y, size, size, PowerupColor);
         float cx = x + size / 2f, cy = y + size / 2f;
+        if (kind == PowerupKind.Drone)
+        {
+            var h = size * 0.17f;
+            context.Rectangle(ShapeMode.Fill, cx - h, cy - h, h * 2, h * 2, PowerupMarkColor);
+            foreach (var (sx, sy) in new[] { (-1, -1), (1, -1), (-1, 1), (1, 1) })
+            {
+                var rx = cx + sx * size * 0.3f;
+                var ry = cy + sy * size * 0.3f;
+                context.Line(cx + sx * h, cy + sy * h, rx, ry, PowerupMarkColor);
+                DrawRing(context, rx, ry, size * 0.1f, PowerupMarkColor);
+            }
+            return;
+        }
         var r = size * 0.27f;
         DrawRing(context, cx, cy, r, PowerupMarkColor);
         DrawRing(context, cx, cy, r - 1, PowerupMarkColor);
@@ -798,8 +901,8 @@ internal class GameCore : Game
         for (var i = 0; i < _slots.Length; i++)
         {
             var x = i == 0 ? leftEdge - size : rightEdge;
-            if (_slots[i] is not null)
-                DrawPowerupIcon(context, x, y, size);
+            if (_slots[i] is { } slotKind)
+                DrawPowerupIcon(context, x, y, size, slotKind);
             else
                 context.Rectangle(ShapeMode.Stroke, x, y, size, size, HudOffColor);
             context.DrawString(i == 0 ? "L-CTRL" : "R-CTRL", x - 2, y + size + 4, HudOffColor);
@@ -893,7 +996,8 @@ internal class GameCore : Game
             var ex = e.X * TileSize - cam.X;
             var ey = e.Y * TileSize - cam.Y;
 
-            var enemyVisible = _revealEnemies || EnemyPinged(ei) || _fog.IsVisible((int)e.X, (int)e.Y);
+            var enemyVisible = _revealEnemies || EnemyPinged(ei) || _fog.IsVisible((int)e.X, (int)e.Y)
+                || (_droneRevealUntil.TryGetValue(e, out var droneUntil) && droneUntil > _clock);
 
             if (e.IsDead)
             {
@@ -1204,9 +1308,16 @@ internal class GameCore : Game
         _nextTargetAt = _clock + 1f;
         ResetPing();
         _snapAimUntil = 0;
-        _powerups = _rangeMode ? Array.Empty<Powerup>()
-            : PowerupSystem.Place(_map, _seed, PowerupKind.SnapAim, PowerupSystem.DefaultSnapAimCount,
-                new[] { ((int)_player.X, (int)_player.Y), (_exit.X, _exit.Y) });
+        _droneActive = false;
+        _droneSeen.Clear();
+        _droneRevealUntil.Clear();
+        var reserved = new List<(int X, int Y)> { ((int)_player.X, (int)_player.Y), (_exit.X, _exit.Y) };
+        var snapAims = _rangeMode ? Array.Empty<Powerup>()
+            : PowerupSystem.Place(_map, _seed, PowerupKind.SnapAim, PowerupSystem.DefaultSnapAimCount, reserved);
+        reserved.AddRange(snapAims.Select(p => (p.X, p.Y)));
+        var drones = _rangeMode ? Array.Empty<Powerup>()
+            : PowerupSystem.Place(_map, _seed, PowerupKind.Drone, PowerupSystem.DefaultDroneCount, reserved);
+        _powerups = snapAims.Concat(drones).ToList();
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
     }
