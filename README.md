@@ -41,6 +41,7 @@ The camera follows the player and is clamped to the level bounds; levels smaller
 |---|---|
 | W / A / S / D | Move |
 | Mouse | Aim / face |
+| Hold right mouse | Faraway look: the camera pans toward the reticle (stopped by walls) and reveals tiles around it; they are forgotten when you release (unless already explored). The targeting pips around the reticle spread wider the farther it is from you, and shots scatter within them |
 | Space or R | Generate a new map |
 | Esc | Quit |
 | F11 | Toggle borderless fullscreen / 960x640 window |

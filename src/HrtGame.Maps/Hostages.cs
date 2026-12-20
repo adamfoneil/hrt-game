@@ -42,6 +42,18 @@ public sealed class Hostage
     private readonly List<(float X, float Y)> _path = new();
     private float _waitTimer;
 
+    /// <summary>Minimum seconds between capture and reaching the exit.</summary>
+    public const float MinEscapeSeconds = 10f;
+
+    private float _escapeHold;
+    private float _sinceCapture;
+
+    /// <summary>Seconds the hostage was made to stand still at capture (0 when the route alone took long enough).</summary>
+    public float EscapeHoldSeconds { get; private set; }
+
+    /// <summary>Fraction (0..1) of the minimum escape time elapsed since capture.</summary>
+    public float EscapeProgress => Math.Clamp(_sinceCapture / MinEscapeSeconds, 0f, 1f);
+
     public Hostage(float x, float y, int seed = 0)
     {
         X = x;
@@ -64,6 +76,12 @@ public sealed class Hostage
 
         if (IsCaptured)
         {
+            _sinceCapture += delta;
+            if (_escapeHold > 0)
+            {
+                _escapeHold = MathF.Max(0, _escapeHold - delta);
+                return;
+            }
             if (_path.Count > 0)
                 MoveAlong(options.PatrolSpeed * delta);
             if (exit.Contains(X, Y))
@@ -80,6 +98,17 @@ public sealed class Hostage
             IsCaptured = true;
             _path.Clear();
             _path.AddRange(Pathfinder.FindPath(map, (int)X, (int)Y, exit.X, exit.Y));
+
+            var length = 0f;
+            var (px, py) = (X, Y);
+            foreach (var (nx, ny) in _path)
+            {
+                length += Dist(px, py, nx, ny);
+                (px, py) = (nx, ny);
+            }
+            _escapeHold = MathF.Max(0, MinEscapeSeconds - length / options.PatrolSpeed);
+            _sinceCapture = 0;
+            EscapeHoldSeconds = _escapeHold;
             return;
         }
 

@@ -6,6 +6,7 @@ public sealed class FogOfWar
     private readonly TileMap _map;
     private readonly bool[] _visible;
     private readonly bool[] _explored;
+    private readonly bool[] _lookVisible;
 
     public FogOfWar(TileMap map, float radius = 5f)
     {
@@ -13,12 +14,17 @@ public sealed class FogOfWar
         Radius = radius;
         _visible = new bool[map.Width * map.Height];
         _explored = new bool[map.Width * map.Height];
+        _lookVisible = new bool[map.Width * map.Height];
     }
 
     /// <summary>Vision radius in tiles.</summary>
     public float Radius { get; set; }
 
-    public bool IsVisible(int x, int y) => _map.InBounds(x, y) && _visible[y * _map.Width + x];
+    /// <summary>True if the tile is seen from the player or from the temporary far-look point.</summary>
+    public bool IsVisible(int x, int y) => _map.InBounds(x, y) && (_visible[y * _map.Width + x] || _lookVisible[y * _map.Width + x]);
+
+    /// <summary>True if the tile is visible only because of the far-look; such tiles are forgotten when looking stops.</summary>
+    public bool IsLookVisible(int x, int y) => _map.InBounds(x, y) && _lookVisible[y * _map.Width + x];
 
     public bool IsExplored(int x, int y) => _map.InBounds(x, y) && _explored[y * _map.Width + x];
 
@@ -26,7 +32,20 @@ public sealed class FogOfWar
     public void Update(float originX, float originY)
     {
         Array.Clear(_visible);
+        Scan(originX, originY, _visible, _explored);
+    }
 
+    /// <summary>Reveals tiles around a far-look point without marking them explored.</summary>
+    public void UpdateLook(float originX, float originY)
+    {
+        Array.Clear(_lookVisible);
+        Scan(originX, originY, _lookVisible, null);
+    }
+
+    public void ClearLook() => Array.Clear(_lookVisible);
+
+    private void Scan(float originX, float originY, bool[] visible, bool[]? explored)
+    {
         var r = (int)MathF.Ceiling(Radius);
         int ox = (int)MathF.Floor(originX), oy = (int)MathF.Floor(originY);
 
@@ -42,8 +61,9 @@ public sealed class FogOfWar
                 if (!HasLineOfSight(_map, originX, originY, x, y))
                     continue;
                 var i = y * _map.Width + x;
-                _visible[i] = true;
-                _explored[i] = true;
+                visible[i] = true;
+                if (explored is not null)
+                    explored[i] = true;
             }
     }
 

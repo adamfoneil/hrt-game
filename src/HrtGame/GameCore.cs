@@ -215,6 +215,51 @@ internal class GameCore : Game
             StartNextRound();
     }
 
+    private const float LookGain = 3f; // extra camera travel per pixel of reticle offset from the view centre
+    private const float SpreadPerTile = 0.04f; // shot scatter radius (tiles) per tile of reticle distance
+    private bool _looking;
+    private float _lookX, _lookY;
+
+    /// <summary>
+    /// While right mouse is held the camera pans toward the reticle, stopping at the first wall between it and the player.
+    /// </summary>
+    private void UpdateLook(Vector2 mouse, float delta)
+    {
+        var wasLooking = _looking;
+        _looking = Mouse.IsButtonDown(MouseButton.Right);
+        if (!_looking)
+            return;
+        var tx = _player.X + (mouse.X - Window.Size.Width / 2f) * LookGain / TileSize;
+        var ty = _player.Y + (mouse.Y - (Window.Size.Height - HudHeight) / 2f) * LookGain / TileSize;
+        float dx = tx - _player.X, dy = ty - _player.Y;
+        var steps = Math.Max(1, (int)MathF.Ceiling(MathF.Max(MathF.Abs(dx), MathF.Abs(dy)) * 4));
+        float gx = _player.X, gy = _player.Y;
+        for (var s = 1; s <= steps; s++)
+        {
+            float x = _player.X + dx * s / steps, y = _player.Y + dy * s / steps;
+            // Slide along walls instead of stopping, so the target moves smoothly with the mouse.
+            if (IsOpen(x, y)) { gx = x; gy = y; }
+            else if (IsOpen(x, gy)) gx = x;
+            else if (IsOpen(gx, y)) gy = y;
+            else break;
+        }
+        if (!wasLooking)
+            (_lookX, _lookY) = (_player.X, _player.Y);
+        var k = 1f - MathF.Exp(-14f * delta);
+        _lookX += (gx - _lookX) * k;
+        _lookY += (gy - _lookY) * k;
+
+        bool IsOpen(float x, float y) => _map.IsFloor((int)MathF.Floor(x), (int)MathF.Floor(y));
+    }
+
+    /// <summary>Radius in tiles of the circle a shot can land in around the reticle; grows with distance.</summary>
+    private float AimSpread(float reticleX, float reticleY)
+    {
+        var dx = reticleX - _player.X;
+        var dy = reticleY - _player.Y;
+        return MathF.Sqrt(dx * dx + dy * dy) * SpreadPerTile;
+    }
+
     private void TryPing()
     {
         if (_stillTime < ArmSeconds || _pingRadius >= 0)
@@ -259,7 +304,10 @@ internal class GameCore : Game
     protected override void Update(float delta)
     {
         if (_menuOpen || _dialogOpen)
+        {
+            _looking = false;
             return;
+        }
 
         _stealth = Keyboard.IsKeyDown(KeyCode.LeftShift) || Keyboard.IsKeyDown(KeyCode.RightShift);
         var speed = _stealth ? _stealthOptions.StealthSpeed : _stealthOptions.DynamicSpeed;
@@ -281,13 +329,20 @@ internal class GameCore : Game
         }
 
         var mouse = Mouse.GetPosition();
+        UpdateLook(mouse, delta);
         var cam = CameraOffset();
         _player.AimAt((mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize);
         _fog.Update(_player.X, _player.Y);
+        if (_looking)
+            _fog.UpdateLook(_lookX, _lookY);
+        else
+            _fog.ClearLook();
 
         foreach (var h in _hostages)
         {
-            h.TryRescue(_player.X, _player.Y);
+            if (h.TryRescue(_player.X, _player.Y))
+                EventLog.Write(_clock, "Hostage rescued by player", h.X, h.Y);
+            var wasCaptured = h.IsCaptured;
             if (h.IsFollowing)
             {
                 if (AllRescued && _exit.Contains(_player.X, _player.Y))
@@ -296,10 +351,15 @@ internal class GameCore : Game
                     h.Follow(_player.X, _player.Y, delta);
             }
             else
+            {
                 h.UpdateAutonomous(_map, Alive, _enemyOptions, _stealthOptions, _exit, delta);
+                if (h.IsCaptured && !wasCaptured)
+                    EventLog.Write(_clock, $"Hostage captured by guard (escape hold {h.EscapeHoldSeconds:F1}s)", h.X, h.Y);
+            }
         }
-        if (_hostages.Any(h => h.ReachedExit))
+        if (_hostages.FirstOrDefault(h => h.ReachedExit) is { } escaped)
         {
+            EventLog.Write(_clock, "Hostage delivered to exit by guard", escaped.X, escaped.Y);
             _losses++;
             OpenRoundDialog(false);
             return;
@@ -320,6 +380,7 @@ internal class GameCore : Game
         UpdateGuardShots();
         if (_enemies.Any(e => e.HitPlayer))
         {
+            EventLog.Write(_clock, "Player killed by guard", _player.X, _player.Y);
             _losses++;
             OpenRoundDialog(false);
             return;
@@ -364,6 +425,23 @@ internal class GameCore : Game
 
         var dx = MathF.Cos(_player.Facing);
         var dy = MathF.Sin(_player.Facing);
+        var cam = CameraOffset();
+        var m = Mouse.GetPosition();
+        float rx = (m.X + cam.X) / TileSize, ry = (m.Y + cam.Y) / TileSize;
+        var spread = AimSpread(rx, ry);
+        if (spread > 0)
+        {
+            var ang = _combatRng.NextSingle() * MathF.Tau;
+            var rad = MathF.Sqrt(_combatRng.NextSingle()) * spread;
+            rx += MathF.Cos(ang) * rad;
+            ry += MathF.Sin(ang) * rad;
+            var len = MathF.Sqrt((rx - _player.X) * (rx - _player.X) + (ry - _player.Y) * (ry - _player.Y));
+            if (len > 0.001f)
+            {
+                dx = (rx - _player.X) / len;
+                dy = (ry - _player.Y) / len;
+            }
+        }
         float x = _player.X, y = _player.Y;
         RangeTarget? hit = null;
         Enemy? guard = null;
@@ -384,6 +462,7 @@ internal class GameCore : Game
         _tracerUntil = _clock + 0.06f;
         if (guard is not null)
         {
+            EventLog.Write(_clock, "Guard killed by player", guard.X, guard.Y);
             guard.Kill();
             _enemies.Add(guard.SpawnReplacement(_combatRng));
             return;
@@ -440,7 +519,8 @@ internal class GameCore : Game
         for (var y = y0; y <= y1; y++)
             for (var x = x0; x <= x1; x++)
             {
-                if (!_fog.IsExplored(x, y))
+                var look = _fog.IsLookVisible(x, y);
+                if (!_fog.IsExplored(x, y) && !look)
                     continue;
                 var lit = _fog.IsVisible(x, y);
                 var color = _map.IsFloor(x, y)
@@ -469,6 +549,13 @@ internal class GameCore : Game
             if (!h.IsFollowing && !_showHostages && !HostagePinged(i) && !_fog.IsVisible((int)h.X, (int)h.Y))
                 continue;
             context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, h.IsCaptured ? CapturedColor : HostageColor);
+            if (h.IsCaptured && h.EscapeProgress < 1f)
+            {
+                var hx = h.X * TileSize - cam.X;
+                var hy = h.Y * TileSize - cam.Y;
+                DrawProgressArc(context, hx, hy, TileSize * 0.55f, 1f, new Color(235, 40, 40, 70));
+                DrawProgressArc(context, hx, hy, TileSize * 0.55f, h.EscapeProgress, CapturedColor);
+            }
         }
 
         DrawEnemies(context, cam);
@@ -541,13 +628,23 @@ internal class GameCore : Game
         var progress = Math.Clamp(_stillTime / ArmSeconds, 0f, 1f);
         var armed = progress >= 1f;
         var color = armed ? PingColor : PingMeterColor;
+        DrawProgressArc(context, cx, cy, r, progress, color);
+    }
+
+    /// <summary>Clockwise-from-top arc, 3px wide (three concentric 1px strokes).</summary>
+    private static void DrawProgressArc(RenderContext context, float cx, float cy, float r, float progress, Color color)
+    {
         const int segs = 96;
         var count = (int)(segs * progress);
         for (var i = 0; i < count; i++)
         {
             var a0 = -MathF.PI / 2 + 2 * MathF.PI * i / segs;
             var a1 = -MathF.PI / 2 + 2 * MathF.PI * (i + 1) / segs;
-            context.Line(cx + MathF.Cos(a0) * r, cy + MathF.Sin(a0) * r, cx + MathF.Cos(a1) * r, cy + MathF.Sin(a1) * r, color);
+            for (var w = -1; w <= 1; w++)
+            {
+                var rr = r + w;
+                context.Line(cx + MathF.Cos(a0) * rr, cy + MathF.Sin(a0) * rr, cx + MathF.Cos(a1) * rr, cy + MathF.Sin(a1) * rr, color);
+            }
         }
     }
 
@@ -686,8 +783,8 @@ internal class GameCore : Game
     private Vector2 CameraOffset()
     {
         return new Vector2(
-            Axis(_player.X * TileSize, _map.Width * TileSize, Window.Size.Width),
-            Axis(_player.Y * TileSize, _map.Height * TileSize, Window.Size.Height - HudHeight));
+            Axis((_looking ? _lookX : _player.X) * TileSize, _map.Width * TileSize, Window.Size.Width),
+            Axis((_looking ? _lookY : _player.Y) * TileSize, _map.Height * TileSize, Window.Size.Height - HudHeight));
 
         static float Axis(float target, float worldSize, float viewSize)
         {
@@ -703,15 +800,21 @@ internal class GameCore : Game
     private int HostageTotal => HostageCount + _extraHostages;
     private int ExtraEnemies => _extraGuards;
 
-    private static void DrawReticle(RenderContext context)
+    private void DrawReticle(RenderContext context)
     {
         var m = Mouse.GetPosition();
         const float r = 10, gap = 4, len = 8;
-        DrawRing(context, m.X, m.Y, r, ReticleColor);
-        context.Line(m.X - r - len, m.Y, m.X - gap, m.Y, ReticleColor);
-        context.Line(m.X + gap, m.Y, m.X + r + len, m.Y, ReticleColor);
-        context.Line(m.X, m.Y - r - len, m.X, m.Y - gap, ReticleColor);
-        context.Line(m.X, m.Y + gap, m.X, m.Y + r + len, ReticleColor);
+        var e = 0f;
+        if (!_menuOpen && !_dialogOpen)
+        {
+            var cam = CameraOffset();
+            e = AimSpread((m.X + cam.X) / TileSize, (m.Y + cam.Y) / TileSize) * TileSize;
+        }
+        DrawRing(context, m.X, m.Y, r + e, ReticleColor);
+        context.Line(m.X - r - len - e, m.Y, m.X - gap - e, m.Y, ReticleColor);
+        context.Line(m.X + gap + e, m.Y, m.X + r + len + e, m.Y, ReticleColor);
+        context.Line(m.X, m.Y - r - len - e, m.X, m.Y - gap - e, ReticleColor);
+        context.Line(m.X, m.Y + gap + e, m.X, m.Y + r + len + e, ReticleColor);
     }
 
     private void DrawStartMenu(RenderContext context, int vw, int vh)
