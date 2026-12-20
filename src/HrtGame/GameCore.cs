@@ -30,6 +30,7 @@ internal class GameCore : Game
     private static readonly Color HostageColor = new(30, 200, 70);
     private static readonly Color ExitColor = new(40, 110, 255);
     private static readonly Color CapturedColor = new(235, 40, 40);
+    private static readonly Color FirefightFarColor = new(240, 210, 40);
     private bool _showHostages;
     private int _round = 1;
     private int _extraHostages;
@@ -88,7 +89,8 @@ internal class GameCore : Game
     private AudioClip _guardShot = null!;
     private bool _menuOpen = true;
     private bool _rangeMode;
-    private Rectangle _normalBox, _rangeBox;
+    private bool _firefightMode;
+    private Rectangle _normalBox, _firefightBox, _rangeBox;
     private readonly List<RangeTarget> _targets = new();
     private readonly Random _rangeRng = new();
     private float _nextTargetAt;
@@ -141,6 +143,8 @@ internal class GameCore : Game
             if (e.KeyCode == KeyCode.Alpha1 || e.KeyCode == KeyCode.Return || e.KeyCode == KeyCode.Space)
                 StartGame(false);
             else if (e.KeyCode == KeyCode.Alpha2)
+                StartGame(false, true);
+            else if (e.KeyCode == KeyCode.Alpha3)
                 StartGame(true);
             else if (e.KeyCode == KeyCode.Escape)
                 Quit();
@@ -198,6 +202,8 @@ internal class GameCore : Game
         {
             if (_normalBox.Contains((int)p.X, (int)p.Y))
                 StartGame(false);
+            else if (_firefightBox.Contains((int)p.X, (int)p.Y))
+                StartGame(false, true);
             else if (_rangeBox.Contains((int)p.X, (int)p.Y))
                 StartGame(true);
             return;
@@ -371,6 +377,13 @@ internal class GameCore : Game
             return;
         }
 
+        if (_firefightMode && _enemies.Count > 0 && _enemies.All(e => e.IsDead))
+        {
+            _wins++;
+            OpenRoundDialog(true);
+            return;
+        }
+
         var scale = _stealthOptions.DetectScale(_stealth);
         foreach (var enemy in _enemies.ToList())
         {
@@ -388,9 +401,12 @@ internal class GameCore : Game
         UpdateTargets();
     }
 
-    private void StartGame(bool range)
+    private void StartGame(bool range, bool firefight = false)
     {
         _rangeMode = range;
+        _firefightMode = firefight;
+        _round = 1;
+        _extraHostages = _extraGuards = 0;
         _menuOpen = false;
         _dialogOpen = false;
         _shots = _targetHits = _targetMisses = 0;
@@ -474,7 +490,8 @@ internal class GameCore : Game
         {
             EventLog.Write(_clock, "Guard killed by player", guard.X, guard.Y);
             guard.Kill();
-            _enemies.Add(guard.SpawnReplacement(_combatRng));
+            if (!_firefightMode)
+                _enemies.Add(guard.SpawnReplacement(_combatRng));
             return;
         }
         if (!_rangeMode)
@@ -603,6 +620,24 @@ internal class GameCore : Game
             ? HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius)
             : ExitCompass();
         var litColor = _hostages.Any(h => !h.IsFollowing && !h.IsCaptured) ? HudLitColor : HasCapturedHostage ? CapturedColor : ExitColor;
+        var litDirections = new HashSet<CompassDirection>();
+        var centreLit = state.InRange;
+        if (_firefightMode)
+        {
+            // Ghost Recon style: guards inside the radius light the centre red; farther guards light their quadrant yellow.
+            litColor = FirefightFarColor;
+            foreach (var g in Alive)
+            {
+                var dx = g.X - _player.X;
+                var dy = g.Y - _player.Y;
+                if (dx * dx + dy * dy <= ProximityRadius * ProximityRadius)
+                    centreLit = true;
+                else
+                    litDirections.Add(HostageSystem.QuadrantFor(dx, dy));
+            }
+        }
+        else if (state.Direction is { } d)
+            litDirections.Add(d);
         float cx = vw / 2f, cy = vh - HudHeight + 28 + CompassRadius + 6;
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius + 6, HudBackColor);
@@ -616,7 +651,7 @@ internal class GameCore : Game
         const int dots = 9;
         foreach (var (dir, centre) in quadrants)
         {
-            var color = state.Direction == dir ? litColor : HudOffColor;
+            var color = litDirections.Contains(dir) ? litColor : HudOffColor;
             for (var i = 0; i < dots; i++)
             {
                 // Spans 70 degrees of each 90 degree quadrant, leaving a gap between arcs.
@@ -628,7 +663,7 @@ internal class GameCore : Game
         DrawHostileIndicator(context, cx, cy);
         DrawPingMeter(context, cx, cy);
 
-        context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, state.InRange ? litColor : HudOffColor);
+        context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, !centreLit ? HudOffColor : _firefightMode ? CapturedColor : litColor);
     }
 
     /// <summary>Subtle magenta progress ring around the compass; fills while standing still and turns solid when a ping is armed.</summary>
@@ -808,7 +843,11 @@ internal class GameCore : Game
     private bool HasCapturedHostage => _hostages.Any(h => h.IsCaptured);
 
     private int HostageTotal => HostageCount + _extraHostages;
-    private int ExtraEnemies => _extraGuards;
+    private const int FirefightStartGuards = 10;
+    private int FirefightGuards => FirefightStartGuards + _round - 1;
+    private int ExtraEnemies => _firefightMode
+        ? Math.Max(0, FirefightGuards - _enemyOptions.PatrolCount * _enemyOptions.EnemiesPerPatrol)
+        : _extraGuards;
 
     private void DrawReticle(RenderContext context)
     {
@@ -830,7 +869,7 @@ internal class GameCore : Game
     private void DrawStartMenu(RenderContext context, int vw, int vh)
     {
         context.Rectangle(ShapeMode.Fill, 0, 0, vw, vh, new Color(0, 0, 0, 200));
-        const int w = 560, h = 230;
+        const int w = 560, h = 286;
         var x = (vw - w) / 2;
         var y = (vh - h) / 2;
         context.Rectangle(ShapeMode.Fill, x, y, w, h, new Color(20, 20, 30, 240));
@@ -838,12 +877,15 @@ internal class GameCore : Game
         context.DrawString("HRT", x + 20, y + 16, Color.White);
 
         _normalBox = new Rectangle(x + 20, y + 60, w - 40, 44);
-        _rangeBox = new Rectangle(x + 20, y + 116, w - 40, 44);
+        _firefightBox = new Rectangle(x + 20, y + 116, w - 40, 44);
+        _rangeBox = new Rectangle(x + 20, y + 172, w - 40, 44);
         context.Rectangle(ShapeMode.Fill, _normalBox.X, _normalBox.Y, _normalBox.Width, _normalBox.Height, new Color(40, 130, 60));
-        context.DrawString("[1] Normal game (Enter / Space)", _normalBox.X + 14, _normalBox.Y + 12, Color.White);
+        context.DrawString("[1] CSAR - combat search and rescue (Enter / Space)", _normalBox.X + 14, _normalBox.Y + 12, Color.White);
+        context.Rectangle(ShapeMode.Fill, _firefightBox.X, _firefightBox.Y, _firefightBox.Width, _firefightBox.Height, new Color(50, 50, 70));
+        context.DrawString($"[2] Firefight ({FirefightStartGuards} guards, +1 each round, no hostages)", _firefightBox.X + 14, _firefightBox.Y + 12, Color.White);
         context.Rectangle(ShapeMode.Fill, _rangeBox.X, _rangeBox.Y, _rangeBox.Width, _rangeBox.Height, new Color(50, 50, 70));
-        context.DrawString("[2] Shooting range (no guards or hostages)", _rangeBox.X + 14, _rangeBox.Y + 12, Color.White);
-        context.DrawString("Press M during play to return here. Esc quits.", x + 20, y + 180, Color.Gray);
+        context.DrawString("[3] Shooting range (no guards or hostages)", _rangeBox.X + 14, _rangeBox.Y + 12, Color.White);
+        context.DrawString("Press M during play to return here. Esc quits.", x + 20, y + 236, Color.Gray);
     }
 
     private void DrawCounters(RenderContext context, int vh)
@@ -857,6 +899,20 @@ internal class GameCore : Game
             context.Rectangle(ShapeMode.Fill, 6, bandTop + 12, 190, 48, HudBackColor);
             for (var i = 0; i < lines.Length; i++)
                 context.DrawString(lines[i], 12, bandTop + 18 + i * 20, Color.White);
+            return;
+        }
+
+        if (_firefightMode)
+        {
+            var fy = bandTop + (HudHeight - 42f) / 2f;
+            const float fgap = CompassRadius + 40;
+            context.DrawString($"ROUND {_round}  GUARDS", cx + fgap, fy - 16, AlertColor);
+            DrawBigText(context, $"{Alive.Count}", cx + fgap, fy, 42f, AlertColor, rightAlign: false);
+            var fscore = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
+            var fsx = Window.Size.Width - 156;
+            context.Rectangle(ShapeMode.Fill, fsx, bandTop + 12, 150, 48, HudBackColor);
+            for (var i = 0; i < fscore.Length; i++)
+                context.DrawString(fscore[i], fsx + 6, bandTop + 18 + i * 20, Color.White);
             return;
         }
 
@@ -919,7 +975,7 @@ internal class GameCore : Game
         _lastWon = won;
         // Guards grow every second round, matching the original (round - 1) / 2 rule.
         _guardIncreaseDue = won && _round / 2 > (_round - 1) / 2;
-        _addHostage = true;
+        _addHostage = !_firefightMode;
         _addGuard = true;
         _dialogOpen = true;
     }
@@ -947,7 +1003,9 @@ internal class GameCore : Game
         context.DrawString(_lastWon ? $"Round {_round} won!" : "Round lost", x + 20, y + 16, Color.White);
 
         _hostageBox = _guardBox = Rectangle.Empty;
-        if (_lastWon)
+        if (_firefightMode)
+            context.DrawString(_lastWon ? $"Guards: {FirefightGuards} -> {FirefightGuards + 1}" : $"Guards: {FirefightGuards}", x + 20, y + 60, Color.White);
+        else if (_lastWon)
         {
             _hostageBox = new Rectangle(x + 20, y + 60, w - 40, 36);
             DrawToggle(context, _hostageBox, true, _addHostage, "H",
@@ -983,7 +1041,7 @@ internal class GameCore : Game
         _map = MazeGenerator.Generate(_seed, _options);
         _player = Player.SpawnRandom(_map, _seed);
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
-        _hostages = _rangeMode ? Array.Empty<Hostage>() : HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
+        _hostages = _rangeMode || _firefightMode ? Array.Empty<Hostage>() : HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
         _enemies.Clear();
         if (!_rangeMode)
             _enemies.AddRange(EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies));
