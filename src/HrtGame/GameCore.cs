@@ -445,7 +445,8 @@ internal class GameCore : Game
         float x = _player.X, y = _player.Y;
         RangeTarget? hit = null;
         Enemy? guard = null;
-        for (var d = 0f; d < MaxShotRange && hit is null && guard is null; d += 0.05f)
+        Hostage? shotHostage = null;
+        for (var d = 0f; d < MaxShotRange && hit is null && guard is null && shotHostage is null; d += 0.05f)
         {
             x = _player.X + dx * d;
             y = _player.Y + dy * d;
@@ -456,10 +457,19 @@ internal class GameCore : Game
             hit = _targets.FirstOrDefault(t => t.X == tx && t.Y == ty);
             guard = _enemies.FirstOrDefault(e => !e.IsDead
                 && (e.X - x) * (e.X - x) + (e.Y - y) * (e.Y - y) <= _player.Radius * _player.Radius);
+                            if (guard is null)
+                                shotHostage = _hostages.FirstOrDefault(h => (h.X - x) * (h.X - x) + (h.Y - y) * (h.Y - y) <= _player.Radius * _player.Radius);
         }
 
         _tracerEnd = new Vector2(x, y);
         _tracerUntil = _clock + 0.06f;
+                        if (shotHostage is not null)
+                        {
+                            EventLog.Write(_clock, "Hostage shot by player - mission failed", shotHostage.X, shotHostage.Y);
+                            _losses++;
+                            OpenRoundDialog(false);
+                            return;
+                        }
         if (guard is not null)
         {
             EventLog.Write(_clock, "Guard killed by player", guard.X, guard.Y);
