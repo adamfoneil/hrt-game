@@ -148,8 +148,8 @@ internal class GameCore : Game
     protected override void Initialize(IContentProvider content)
     {
         Window.Mode.SetWindowed(1280, 800, true);
-        _playerShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "rifle1-burst.wav"));
-        _guardShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "rifle2-burst.wav"));
+        _playerShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "weapon", "rifle1-burst.wav"));
+        _guardShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "weapon", "rifle2-burst.wav"));
         Regenerate();
     }
 
