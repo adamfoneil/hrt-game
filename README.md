@@ -33,7 +33,7 @@ No guards or hostages. Practise your aim on targets; the HUD counts targets hit,
 | Left click | Fire |
 | Hold Shift | Stealth: move slower but much harder to detect |
 | Hold right mouse | Faraway look: the camera pans toward the reticle (walls stop it) and reveals tiles around it |
-| `` ` `` (backtick) | Sonar ping (when the meter is charged) |
+| `` ` `` (backtick) | Sonar ping (when the meter is charged). Reveals enemy and hostage locations briefly if in range. |
 | M | Return to the mode menu |
 | F3 | Cycle difficulty: Easy / Normal / Hard (restarts the map) |
 | Space or R | Generate a new map |
