@@ -43,7 +43,7 @@ public sealed class Hostage
     private float _waitTimer;
 
     /// <summary>Minimum seconds between capture and reaching the exit.</summary>
-    public const float MinEscapeSeconds = 10f;
+    public const float MinEscapeSeconds = 30f;
 
     private float _escapeHold;
     private float _sinceCapture;
