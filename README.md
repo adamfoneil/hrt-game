@@ -14,7 +14,7 @@ Pick a mode from the start menu (press `1`, `2` or `3`, or click). Press `M` dur
 Infiltrate a randomly generated building, find the hostage(s), and bring them to the exit alive.
 
 - Locate each hostage and get them to follow you, then escort everyone to the exit tile. Just bump into them, and they'll follow you.
-- Guards patrol the level and can capture hostages, so move carefully.
+- Guards patrol the level and can capture hostages, so move carefully. If they capture hostages and escape the level, you lose.
 - **Win** a round by getting all hostages to the exit. **Lose** if you or a hostage is killed.
 - After each win you may add one more hostage and (on some rounds) one more guard before the next round. Your Wins/Losses are tracked in the bottom-right corner.
 
