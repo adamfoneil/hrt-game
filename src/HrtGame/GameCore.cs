@@ -576,13 +576,6 @@ internal class GameCore : Game
             if (!h.IsFollowing && !_showHostages && !HostagePinged(i) && !_fog.IsVisible((int)h.X, (int)h.Y))
                 continue;
             context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, h.IsCaptured ? CapturedColor : HostageColor);
-            if (h.IsCaptured && h.EscapeProgress < 1f)
-            {
-                var hx = h.X * TileSize - cam.X;
-                var hy = h.Y * TileSize - cam.Y;
-                DrawProgressArc(context, hx, hy, TileSize * 0.55f, 1f, new Color(235, 40, 40, 70));
-                DrawProgressArc(context, hx, hy, TileSize * 0.55f, h.EscapeProgress, CapturedColor);
-            }
         }
 
         DrawEnemies(context, cam);
@@ -662,6 +655,7 @@ internal class GameCore : Game
 
         DrawHostileIndicator(context, cx, cy);
         DrawPingMeter(context, cx, cy);
+        DrawEscapeMeter(context, cx, cy);
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, !centreLit ? HudOffColor : _firefightMode ? CapturedColor : litColor);
     }
@@ -691,6 +685,16 @@ internal class GameCore : Game
                 context.Line(cx + MathF.Cos(a0) * rr, cy + MathF.Sin(a0) * rr, cx + MathF.Cos(a1) * rr, cy + MathF.Sin(a1) * rr, color);
             }
         }
+    }
+
+    /// <summary>Red ring outside the ping meter: progress of the nearest-to-escaping captured hostage's minimum escape time.</summary>
+    private void DrawEscapeMeter(RenderContext context, float cx, float cy)
+    {
+        var captured = _hostages.Where(h => h.IsCaptured && h.EscapeProgress < 1f).ToList();
+        if (captured.Count == 0)
+            return;
+        var r = CompassRadius + 16;
+        DrawProgressArc(context, cx, cy, r, captured.Max(h => h.EscapeProgress), CapturedColor);
     }
 
     /// <summary>Middle ring of the compass: lights the quadrant of the nearest enemy, yellow (far) to red (close).</summary>
