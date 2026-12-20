@@ -4,6 +4,8 @@ A top-down 2D hostage rescue game inspired by Rainbow Six/Ghost Recon, but with 
 Quick demo:
 [OneDrive](https://1drv.ms/v/c/8cd526f2191d2ef8/IQCNoD5R8N-cQ5DCHkwR9PwQAQ7Ug5oGC1U7TmEYvv8_fp0?e=ZHbxvd)
 
+![screenshot1](assets/screenshot1.png)
+
 ## Getting started
 Install with the Windows installer (`HrtGame-Setup-<version>.exe`) and launch **HRT** from the Start menu. The game opens in borderless fullscreen with a mode menu. Developers: see [tech-readme.md](tech-readme.md) for building and running from source.
 
