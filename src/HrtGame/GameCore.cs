@@ -69,6 +69,13 @@ internal class GameCore : Game
     private float[] _enemyRevealUntil = Array.Empty<float>();
     private float[] _hostageRevealUntil = Array.Empty<float>();
 
+    private static readonly Color PowerupColor = new(255, 190, 0);
+    private static readonly Color PowerupMarkColor = new(0, 0, 0);
+    private IReadOnlyList<Powerup> _powerups = Array.Empty<Powerup>();
+    private readonly PowerupKind?[] _slots = new PowerupKind?[PowerupSystem.SlotCount];
+    private float _snapAimUntil;
+    private bool SnapAimActive => _snapAimUntil > _clock;
+
     private const float FireInterval = 0.25f;
     private const float TargetLifetime = 4f;
     private const int MaxTargets = 4;
@@ -186,6 +193,10 @@ internal class GameCore : Game
         }
         else if (e.KeyCode == KeyCode.Grave)
             TryPing();
+        else if (e.KeyCode == KeyCode.LeftControl)
+            UsePowerup(0);
+        else if (e.KeyCode == KeyCode.RightControl)
+            UsePowerup(1);
         else if (e.KeyCode == KeyCode.M)
             _menuOpen = true;
         else if (e.KeyCode == KeyCode.Escape)
@@ -265,6 +276,58 @@ internal class GameCore : Game
         return MathF.Sqrt(dx * dx + dy * dy) * SpreadPerTile;
     }
 
+    private void UsePowerup(int slot)
+    {
+        if (_menuOpen || _dialogOpen || _slots[slot] is not { } kind)
+            return;
+        if (kind == PowerupKind.SnapAim)
+        {
+            if (SnapAimActive)
+                return;
+            _snapAimUntil = _clock + PowerupSystem.SnapAimSeconds;
+        }
+        _slots[slot] = null;
+    }
+
+    private void CollectPowerups()
+    {
+        var px = (int)MathF.Floor(_player.X);
+        var py = (int)MathF.Floor(_player.Y);
+        var pickup = _powerups.FirstOrDefault(p => p.X == px && p.Y == py);
+        if (pickup is null || !PowerupSystem.TryBank(_slots, pickup.Kind))
+            return;
+        _powerups = _powerups.Where(p => p != pickup).ToList();
+    }
+
+    /// <summary>Nearest live enemy the player has a clear line to; dead enemies are ignored.</summary>
+    private Enemy? SnapTarget()
+    {
+        Enemy? best = null;
+        var bestDist = float.MaxValue;
+        foreach (var e in _enemies)
+        {
+            if (e.IsDead)
+                continue;
+            var d = Dist(e.X, e.Y);
+            if (d < bestDist && d <= MaxShotRange && HasLineOfSight(e.X, e.Y))
+            {
+                best = e;
+                bestDist = d;
+            }
+        }
+        return best;
+    }
+
+    private bool HasLineOfSight(float tx, float ty)
+    {
+        float dx = tx - _player.X, dy = ty - _player.Y;
+        var steps = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(dx * dx + dy * dy) * 4));
+        for (var s = 1; s < steps; s++)
+            if (!_map.IsFloor((int)MathF.Floor(_player.X + dx * s / steps), (int)MathF.Floor(_player.Y + dy * s / steps)))
+                return false;
+        return true;
+    }
+
     private void TryPing()
     {
         if (_stillTime < ArmSeconds || _pingRadius >= 0)
@@ -336,7 +399,11 @@ internal class GameCore : Game
         var mouse = Mouse.GetPosition();
         UpdateLook(mouse, delta);
         var cam = CameraOffset();
-        _player.AimAt((mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize);
+        if (SnapAimActive && SnapTarget() is { } snap)
+            _player.AimAt(snap.X, snap.Y);
+        else
+            _player.AimAt((mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize);
+        CollectPowerups();
         _fog.Update(_player.X, _player.Y);
         if (_looking)
             _fog.UpdateLook(_lookX, _lookY);
@@ -409,6 +476,7 @@ internal class GameCore : Game
         _menuOpen = false;
         _dialogOpen = false;
         _shots = _targetHits = _targetMisses = 0;
+        Array.Clear(_slots);
         Regenerate();
     }
 
@@ -444,7 +512,15 @@ internal class GameCore : Game
         var m = Mouse.GetPosition();
         float rx = (m.X + cam.X) / TileSize, ry = (m.Y + cam.Y) / TileSize;
         var spread = AimSpread(rx, ry);
-        if (spread > 0)
+        var snapped = false;
+        if (SnapAimActive && SnapTarget() is { } snap)
+        {
+            snapped = true;
+            var len = Dist(snap.X, snap.Y);
+            dx = (snap.X - _player.X) / len;
+            dy = (snap.Y - _player.Y) / len;
+        }
+        else if (spread > 0)
         {
             var ang = _combatRng.NextSingle() * MathF.Tau;
             var rad = MathF.Sqrt(_combatRng.NextSingle()) * spread;
@@ -472,7 +548,7 @@ internal class GameCore : Game
             hit = _targets.FirstOrDefault(t => t.X == tx && t.Y == ty);
             guard = _enemies.FirstOrDefault(e => !e.IsDead
                 && (e.X - x) * (e.X - x) + (e.Y - y) * (e.Y - y) <= _player.Radius * _player.Radius);
-                            if (guard is null)
+                            if (guard is null && !snapped)
                                 shotHostage = _hostages.FirstOrDefault(h => (h.X - x) * (h.X - x) + (h.Y - y) * (h.Y - y) <= _player.Radius * _player.Radius);
         }
 
@@ -588,6 +664,10 @@ internal class GameCore : Game
         if (_fog.IsVisible(_exit.X, _exit.Y))
             context.Rectangle(ShapeMode.Fill, _exit.X * TileSize - cam.X, _exit.Y * TileSize - cam.Y, TileSize, TileSize, ExitColor);
 
+        foreach (var p in _powerups)
+            if (_fog.IsVisible(p.X, p.Y))
+                DrawPowerupIcon(context, p.X * TileSize - cam.X, p.Y * TileSize - cam.Y, TileSize);
+
         var px = _player.X * TileSize - cam.X;
         var py = _player.Y * TileSize - cam.Y;
         var radius = _player.Radius * TileSize;
@@ -684,8 +764,46 @@ internal class GameCore : Game
         DrawHostileIndicator(context, cx, cy);
         DrawPingMeter(context, cx, cy);
         DrawEscapeMeter(context, cx, cy);
+        DrawPowerupMeter(context, cx, cy);
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius * 0.4f, !centreLit ? HudOffColor : _firefightMode ? CapturedColor : litColor);
+    }
+
+    /// <summary>Gold ring outside the escape meter that drains as the active powerup's time runs out.</summary>
+    private void DrawPowerupMeter(RenderContext context, float cx, float cy)
+    {
+        if (!SnapAimActive)
+            return;
+        var remaining = (_snapAimUntil - _clock) / PowerupSystem.SnapAimSeconds;
+        DrawProgressArc(context, cx, cy, CompassRadius + 20, Math.Clamp(remaining, 0f, 1f), PowerupColor);
+    }
+
+    /// <summary>Gold tile with a black target reticle.</summary>
+    private static void DrawPowerupIcon(RenderContext context, float x, float y, float size)
+    {
+        context.Rectangle(ShapeMode.Fill, x, y, size, size, PowerupColor);
+        float cx = x + size / 2f, cy = y + size / 2f;
+        var r = size * 0.27f;
+        DrawRing(context, cx, cy, r, PowerupMarkColor);
+        DrawRing(context, cx, cy, r - 1, PowerupMarkColor);
+        context.Line(cx - size * 0.42f, cy, cx + size * 0.42f, cy, PowerupMarkColor);
+        context.Line(cx, cy - size * 0.42f, cx, cy + size * 0.42f, PowerupMarkColor);
+        context.Circle(ShapeMode.Fill, cx, cy, MathF.Max(1.5f, size * 0.06f), PowerupMarkColor);
+    }
+
+    /// <summary>Banked powerups: left slot (left Ctrl) sits left of the counts, right slot (right Ctrl) to their right.</summary>
+    private void DrawPowerupSlots(RenderContext context, float leftEdge, float rightEdge, float y)
+    {
+        const float size = 44;
+        for (var i = 0; i < _slots.Length; i++)
+        {
+            var x = i == 0 ? leftEdge - size : rightEdge;
+            if (_slots[i] is not null)
+                DrawPowerupIcon(context, x, y, size);
+            else
+                context.Rectangle(ShapeMode.Stroke, x, y, size, size, HudOffColor);
+            context.DrawString(i == 0 ? "L-CTRL" : "R-CTRL", x - 2, y + size + 4, HudOffColor);
+        }
     }
 
     /// <summary>Subtle magenta progress ring around the compass; fills while standing still and turns solid when a ping is armed.</summary>
@@ -940,6 +1058,7 @@ internal class GameCore : Game
             const float fgap = CompassRadius + 40;
             context.DrawString($"ROUND {_round}  GUARDS", cx + fgap, fy - 16, AlertColor);
             DrawBigText(context, $"{Alive.Count}", cx + fgap, fy, 42f, AlertColor, rightAlign: false);
+            DrawPowerupSlots(context, cx - fgap - 16, cx + fgap + 110, fy);
             var fscore = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
             var fsx = Window.Size.Width - 156;
             context.Rectangle(ShapeMode.Fill, fsx, bandTop + 12, 150, 48, HudBackColor);
@@ -959,6 +1078,9 @@ internal class GameCore : Game
         DrawBigText(context, hostageText, cx - gap, y, digitH, HudLitColor, rightAlign: true);
         context.DrawString("GUARDS", cx + gap, y - 16, AlertColor);
         DrawBigText(context, guardText, cx + gap, y, digitH, AlertColor, rightAlign: false);
+        var hostageLeft = cx - gap - Math.Max(TextWidth(hostageText, digitH), 80f);
+        var guardRight = cx + gap + Math.Max(TextWidth(guardText, digitH), 80f);
+        DrawPowerupSlots(context, hostageLeft - 16, guardRight + 16, y);
 
         var score = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
         var sx = Window.Size.Width - 156;
@@ -1081,6 +1203,10 @@ internal class GameCore : Game
         _targets.Clear();
         _nextTargetAt = _clock + 1f;
         ResetPing();
+        _snapAimUntil = 0;
+        _powerups = _rangeMode ? Array.Empty<Powerup>()
+            : PowerupSystem.Place(_map, _seed, PowerupKind.SnapAim, PowerupSystem.DefaultSnapAimCount,
+                new[] { ((int)_player.X, (int)_player.Y), (_exit.X, _exit.Y) });
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
     }
