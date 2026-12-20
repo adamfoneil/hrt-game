@@ -1,0 +1,46 @@
+name: Build Mac app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+          dotnet-quality: preview
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-${GITHUB_SHA:0:7}"; fi
+          echo "value=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Build app bundle
+        run: bash installer/build-mac.sh ${{ steps.version.outputs.value }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HrtGame-mac-${{ steps.version.outputs.value }}
+          path: artifacts/installer/*.zip
+
+      # The Windows workflow creates the release; wait for it, then add the Mac zip.
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 60); do
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then break; fi
+            echo "Waiting for release $GITHUB_REF_NAME..."; sleep 30
+          done
+          gh release upload "$GITHUB_REF_NAME" artifacts/installer/*.zip --clobber
