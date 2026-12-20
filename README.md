@@ -44,7 +44,7 @@ No guards or hostages. Practise your aim on targets; the HUD counts targets hit,
 
 ### Seeing the level
 - **Fog of war:** the map starts hidden. You see what is in your line of sight within your vision radius; areas you have explored stay visible but dimmed.
-- **Compass (bottom centre):** four arcs point toward the nearest hostage; the centre lights up when one is close.
+- **Compass (bottom centre):** four arcs point toward the nearest hostage; the centre lights up when one is close. Red indicates enemy is close. Green indicates hostage. Blue indicates exit direction and proximity.
 - **Sonar ping:** stand still to charge the ping meter, then fire it to briefly reveal guards and hostages within range. The charge time is shorter while a hostage is held by a guard.
 - **HUD:** hostages found, guards remaining, and your wins/losses.
 
