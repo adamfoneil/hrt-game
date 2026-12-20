@@ -6,6 +6,11 @@
       "Text": "Actions",
       "Href": "actions",
       "LinkType": "Unspecified"
+    },
+    {
+      "Text": "Win Installer",
+      "Href": "actions/workflows/installer.yml",
+      "LinkType": "Unspecified"
     }
   ],
   "ExternalLinks": []
