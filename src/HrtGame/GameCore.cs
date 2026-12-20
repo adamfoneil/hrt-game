@@ -104,6 +104,20 @@ internal class GameCore : Game
 
     private AudioClip _playerShot = null!;
     private AudioClip _guardShot = null!;
+    private AudioClip _powerupSound = null!;
+    private AudioClip _acquireSound = null!;
+    private AudioClip _alertAlarm = null!;
+    private AudioClip _escapeAlarm = null!;
+    private AudioClip _pingSound = null!;
+    private AudioClip[] _runSteps = Array.Empty<AudioClip>();
+    private AudioClip[] _walkSteps = Array.Empty<AudioClip>();
+    private readonly Random _stepRng = new();
+    private int _stepVariant;
+    private int _stepRepeatsLeft;
+    private bool _lastStepStealth;
+    private float _nextStepAt;
+    private const float RunStepInterval = 0.3f;
+    private const float WalkStepInterval = 0.5f;
     private bool _menuOpen = true;
     private bool _rangeMode;
     private bool _firefightMode;
@@ -150,7 +164,57 @@ internal class GameCore : Game
         Window.Mode.SetWindowed(1280, 800, true);
         _playerShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "weapon", "rifle1-burst.wav"));
         _guardShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "weapon", "rifle2-burst.wav"));
+        _runSteps = LoadSteps(content, "run").Take(2).ToArray();
+        _powerupSound = LoadAsset(content, "powerup.wav");
+        _acquireSound = LoadAsset(content, "acquire.wav");
+        _alertAlarm = LoadAsset(content, "alarm1.wav");
+        _escapeAlarm = LoadAsset(content, "alarm2.wav");
+        _pingSound = LoadAsset(content, "ping1.wav");
+        _walkSteps = LoadSteps(content, "walk");
         Regenerate();
+    }
+
+    private static AudioClip LoadAsset(IContentProvider content, string file) =>
+        content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", file))!;
+
+    private static AudioClip[] LoadSteps(IContentProvider content, string kind)
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "assets", "movement");
+        if (!Directory.Exists(dir))
+            return Array.Empty<AudioClip>();
+        return Directory.GetFiles(dir, $"*_{kind}_*.wav").OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .Select(f => content.Load<AudioClip>(f)!).ToArray();
+    }
+
+    // Cycles through the variants in order, repeating each one a few times so changes sound organic.
+    private void UpdateFootsteps(bool moving)
+    {
+        if (!moving)
+        {
+            _nextStepAt = 0;
+            return;
+        }
+
+        var clips = _stealth ? _walkSteps : _runSteps;
+        if (clips.Length == 0 || _clock < _nextStepAt)
+            return;
+
+        if (_stealth != _lastStepStealth)
+        {
+            _lastStepStealth = _stealth;
+            _stepVariant = 0;
+            _stepRepeatsLeft = 0;
+        }
+
+        if (_stepRepeatsLeft <= 0)
+        {
+            _stepVariant = (_stepVariant + 1) % clips.Length;
+            _stepRepeatsLeft = _stepRng.Next(2, 5);
+        }
+
+        _stepRepeatsLeft--;
+        PlayShot(clips[_stepVariant % clips.Length]);
+        _nextStepAt = _clock + (_stealth ? WalkStepInterval : RunStepInterval);
     }
 
     protected override void KeyPressed(KeyEventArgs e)
@@ -385,6 +449,7 @@ internal class GameCore : Game
         if (pickup is null || !PowerupSystem.TryBank(_slots, pickup.Kind))
             return;
         _powerups = _powerups.Where(p => p != pickup).ToList();
+        PlayShot(_powerupSound);
     }
 
     /// <summary>Nearest live enemy the player has a clear line to; dead enemies are ignored.</summary>
@@ -422,6 +487,7 @@ internal class GameCore : Game
             return;
         _stillTime = 0;
         _pingRadius = 0;
+        PlayShot(_pingSound);
         _enemyRevealUntil = new float[_enemies.Count];
         _hostageRevealUntil = new float[_hostages.Count];
     }
@@ -474,6 +540,7 @@ internal class GameCore : Game
         if (Keyboard.IsKeyDown(KeyCode.D)) dx += 1;
 
         UpdatePing(delta, dx != 0 || dy != 0);
+        UpdateFootsteps(dx != 0 || dy != 0);
         if (dx != 0 || dy != 0)
         {
             var len = MathF.Sqrt(dx * dx + dy * dy);
@@ -501,7 +568,10 @@ internal class GameCore : Game
         foreach (var h in _hostages)
         {
             if (h.TryRescue(_player.X, _player.Y))
+            {
                 EventLog.Write(_clock, "Hostage rescued by player", h.X, h.Y);
+                PlayShot(_acquireSound);
+            }
             var wasCaptured = h.IsCaptured;
             if (h.IsFollowing)
             {
@@ -514,7 +584,10 @@ internal class GameCore : Game
             {
                 h.UpdateAutonomous(_map, Alive, _enemyOptions, _stealthOptions, _exit, delta);
                 if (h.IsCaptured && !wasCaptured)
+                {
                     EventLog.Write(_clock, $"Hostage captured by guard (escape hold {h.EscapeHoldSeconds:F1}s)", h.X, h.Y);
+                    PlayShot(_escapeAlarm);
+                }
             }
         }
         if (_hostages.FirstOrDefault(h => h.ReachedExit) is { } escaped)
@@ -541,7 +614,10 @@ internal class GameCore : Game
         var scale = _stealthOptions.DetectScale(_stealth);
         foreach (var enemy in _enemies.ToList())
         {
+            var wasEngaging = enemy.State == EnemyState.Engaging;
             enemy.Update(_map, _player.X, _player.Y, scale, _enemyOptions, delta);
+            if (!wasEngaging && enemy.State == EnemyState.Engaging)
+                PlayShot(_alertAlarm);
             enemy.NoticeBodies(_map, _enemies, _player.X, _player.Y, _enemyOptions);
         }
         UpdateGuardShots();
