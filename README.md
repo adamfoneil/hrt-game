@@ -13,9 +13,9 @@ Pick a mode from the start menu (press `1`, `2` or `3`, or click). Press `M` dur
 ### 1. CSAR – combat search and rescue
 Infiltrate a randomly generated building, find the hostage(s), and bring them to the exit alive.
 
-- Locate each hostage and get them to follow you, then escort everyone to the exit tile.
-- Guards patrol the level and can capture hostages, so move carefully.
-- **Win** a round by getting all hostages to the exit. **Lose** if you are killed.
+- Locate each hostage and get them to follow you, then escort everyone to the exit tile. Just bump into them, and they'll follow you.
+- Guards patrol the level and can capture hostages, so move carefully. If they capture hostages and escape the level, you lose.
+- **Win** a round by getting all hostages to the exit. **Lose** if you or a hostage is killed.
 - After each win you may add one more hostage and (on some rounds) one more guard before the next round. Your Wins/Losses are tracked in the bottom-right corner.
 
 ### 2. Firefight
@@ -33,7 +33,7 @@ No guards or hostages. Practise your aim on targets; the HUD counts targets hit,
 | Left click | Fire |
 | Hold Shift | Stealth: move slower but much harder to detect |
 | Hold right mouse | Faraway look: the camera pans toward the reticle (walls stop it) and reveals tiles around it |
-| `` ` `` (backtick) | Sonar ping (when the meter is charged) |
+| `` ` `` (backtick) | Sonar ping (when the meter is charged). Reveals enemy and hostage locations briefly if in range. |
 | M | Return to the mode menu |
 | F3 | Cycle difficulty: Easy / Normal / Hard (restarts the map) |
 | Space or R | Generate a new map |
