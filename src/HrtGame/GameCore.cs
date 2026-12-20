@@ -116,6 +116,7 @@ internal class GameCore : Game
     private int _stepRepeatsLeft;
     private bool _lastStepStealth;
     private float _nextStepAt;
+    private const float FootstepVolume = 0.5f;
     private const float RunStepInterval = 0.3f;
     private const float WalkStepInterval = 0.5f;
     private bool _menuOpen = true;
@@ -183,7 +184,12 @@ internal class GameCore : Game
         if (!Directory.Exists(dir))
             return Array.Empty<AudioClip>();
         return Directory.GetFiles(dir, $"*_{kind}_*.wav").OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-            .Select(f => content.Load<AudioClip>(f)!).ToArray();
+            .Select(f =>
+            {
+                var clip = content.Load<AudioClip>(f)!;
+                clip.Volume = FootstepVolume;
+                return clip;
+            }).ToArray();
     }
 
     // Cycles through the variants in order, repeating each one a few times so changes sound organic.
