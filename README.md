@@ -44,3 +44,11 @@ The camera follows the player and is clamped to the level bounds; levels smaller
 The game starts in borderless fullscreen at the desktop resolution; the camera uses the actual window size each frame.
 
 The current seed is shown in the window title.
+
+## Windows installer
+Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (winget install JRSoftware.InnoSetup). Publishes a self-contained win-x64 build and packages it:
+
+```powershell
+.\installer\build-installer.ps1 -Version 0.1.0
+```
+Output: `artifacts\installer\HrtGame-Setup-<version>.exe` (per-user install by default, Start menu entry, optional desktop shortcut, uninstaller).
