@@ -14,4 +14,4 @@ if (-not $iscc) { throw "Inno Setup 6 not found. Install it: winget install JRSo
 
 & $iscc "/DAppVersion=$Version" "$PSScriptRoot\HrtGame.iss"
 if ($LASTEXITCODE) { throw "installer build failed" }
-Write-Host "Installer: $root\artifacts\installer\HrtGame-Setup-$Version.exe"
+Write-Host "Installer: $root\artifacts\installer\HrtGame-Windows-$Version.exe"
