@@ -1,59 +1,60 @@
 # hrt-game
 A top-down 2D hostage rescue game inspired by Rainbow Six/Ghost Recon, but with very simple graphics.
 
-Built with .NET 11 and the [Chroma](https://github.com/Chroma-2D/Chroma) 2D framework (NuGet package `Chroma`).
-
 Quick demo:
 [OneDrive](https://1drv.ms/v/c/8cd526f2191d2ef8/IQCNoD5R8N-cQ5DCHkwR9PwQAQ7Ug5oGC1U7TmEYvv8_fp0?e=ZHbxvd)
 
-## Features
-- Random maze generation where every corridor, room and doorway is at least 2 tiles wide (up to 3; minimum is `MazeOptions.MinCorridorWidth`, default 2), always fully connected, optional seed for reproducibility.
-- Player with WASD movement, mouse-aimed facing (circle avatar with a red directional pip), and wall collision.
+## Getting started
+Install with the Windows installer (`HrtGame-Setup-<version>.exe`) and launch **HRT** from the Start menu. The game opens in borderless fullscreen with a mode menu. Developers: see [tech-readme.md](tech-readme.md) for building and running from source.
 
-- Hostages placed on random floor tiles (reproducible per map seed, never on the player's start tile). The count is a constant (`HostageSystem.DefaultHostageCount`, currently 1). Hostages are drawn as green circles, only while visible (fog of war).
-- Compass HUD at bottom centre (screen space): a ring of four arcs (N/E/S/W). The arc toward the nearest hostage lights green, chosen by the dominant axis of the offset. The centre circle lights green when a hostage is within 10 tiles (`HostageSystem.DefaultProximityRadius`).
-- Enemies (maroon dots) patrol closed circuits (default 1 patrol of 2; `F3` cycles Easy/Normal/Hard). Each has an awareness cone (12 long, 5 wide) plus a close circle (`EnemyOptions`). States: unalerted, suspicious (yellow `!`, stops and searches), engaging (sees you; shoots). Staying in view fills a warning bar above the compass (1.5s to be recognised); breaking line of sight clears it.
-- Hold Shift for stealth movement (slower, 1/3 detectability; `PlayerStealthOptions`). `F1` toggles awareness regions, ``F4`` reveals enemy locations through fog.
+## Game modes
+Pick a mode from the start menu (press `1`, `2` or `3`, or click). Press `M` during play to return to the menu.
 
-## Layout
-- `src/HrtGame` – Chroma game (window + rendering)
-- `src/HrtGame.Maps` – maze generator, tile map, player (framework-independent)
-- `tests/HrtGame.Tests` – xUnit tests (connectivity, determinism, collision)
+### 1. CSAR – combat search and rescue
+Infiltrate a randomly generated building, find the hostage(s), and bring them to the exit alive.
 
-## Build, test, run
-Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download) (solution is `HrtGame.slnx`).
+- Locate each hostage and get them to follow you, then escort everyone to the exit tile.
+- Guards patrol the level and can capture hostages, so move carefully.
+- **Win** a round by getting all hostages to the exit. **Lose** if you are killed.
+- After each win you may add one more hostage and (on some rounds) one more guard before the next round. Your Wins/Losses are tracked in the bottom-right corner.
 
-```
-dotnet build
-dotnet test
-dotnet run --project src/HrtGame            # random map
-dotnet run --project src/HrtGame -- 12345   # reproducible map for seed 12345
-dotnet run --project src/HrtGame -- 12345 40 30   # seed, then maze size in cells (large levels scroll)
-dotnet run --project src/HrtGame -- 12345 40 30 7 # ...and fog-of-war vision radius in tiles (default 5)
-```
+### 2. Firefight
+Pure combat, no hostages. Start with 10 guards; eliminate all of them to win the round. Each round adds one more guard. Dying ends the round (and your score records a loss).
 
-Fog of war: the map starts hidden; tiles within the vision radius and in line of sight (walls block it) are fully lit, and previously explored tiles stay visible but dimmed.
+### 3. Shooting range
+No guards or hostages. Practise your aim on targets; the HUD counts targets hit, shots fired and misses.
 
-The camera follows the player and is clamped to the level bounds; levels smaller than the window are centred.
-
-## Controls
-| Key | Action |
+## How to play
+### Controls
+| Input | Action |
 |---|---|
 | W / A / S / D | Move |
 | Mouse | Aim / face |
-| Hold right mouse | Faraway look: the camera pans toward the reticle (stopped by walls) and reveals tiles around it; they are forgotten when you release (unless already explored). The targeting pips around the reticle spread wider the farther it is from you, and shots scatter within them |
+| Left click | Fire |
+| Hold Shift | Stealth: move slower but much harder to detect |
+| Hold right mouse | Faraway look: the camera pans toward the reticle (walls stop it) and reveals tiles around it |
+| `` ` `` (backtick) | Sonar ping (when the meter is charged) |
+| M | Return to the mode menu |
+| F3 | Cycle difficulty: Easy / Normal / Hard (restarts the map) |
 | Space or R | Generate a new map |
+| F11 | Toggle borderless fullscreen / window |
 | Esc | Quit |
-| F11 | Toggle borderless fullscreen / 960x640 window |
 
-The game starts in borderless fullscreen at the desktop resolution; the camera uses the actual window size each frame.
+### Seeing the level
+- **Fog of war:** the map starts hidden. You see what is in your line of sight within your vision radius; areas you have explored stay visible but dimmed.
+- **Compass (bottom centre):** four arcs point toward the nearest hostage; the centre lights up when one is close.
+- **Sonar ping:** stand still to charge the ping meter, then fire it to briefly reveal guards and hostages within range. The charge time is shorter while a hostage is held by a guard.
+- **HUD:** hostages found, guards remaining, and your wins/losses.
 
-The current seed is shown in the window title.
+### Guards
+- Guards patrol closed routes and notice you inside their vision cone or when you are very close.
+- **Unalerted** → **suspicious** (a yellow `!`; they stop and search) → **engaging** (they have seen you and shoot).
+- A warning bar above the compass fills while you stay in view (about 1.5 seconds to be recognised); break line of sight to clear it.
+- Guards notice fallen comrades, and gunfire is heard by nearby guards.
+- Use stealth movement to slip past, or take them out.
 
-## Windows installer
-Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (winget install JRSoftware.InnoSetup). Publishes a self-contained win-x64 build and packages it:
+### Aiming
+Your shots scatter within the targeting pips around the reticle. The farther the reticle is from you, the wider the pips spread, so get closer for accurate fire.
 
-```powershell
-.\installer\build-installer.ps1 -Version 0.1.0
-```
-Output: `artifacts\installer\HrtGame-Setup-<version>.exe` (per-user install by default, Start menu entry, optional desktop shortcut, uninstaller).
+## Difficulty
+`F3` cycles Easy, Normal and Hard, which change how many guards patrol and how alert they are.
