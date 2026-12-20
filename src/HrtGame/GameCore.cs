@@ -973,6 +973,7 @@ internal class GameCore : Game
     private void OpenRoundDialog(bool won)
     {
         _lastWon = won;
+        EventLog.Write(_clock, $"Level ended: {(won ? "WIN" : "LOSS")} (seed {_seed})", _player.X, _player.Y);
         // Guards grow every second round, matching the original (round - 1) / 2 rule.
         _guardIncreaseDue = won && _round / 2 > (_round - 1) / 2;
         _addHostage = !_firefightMode;
