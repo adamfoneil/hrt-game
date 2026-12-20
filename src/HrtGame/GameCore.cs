@@ -17,8 +17,7 @@ internal class GameCore : Game
 
     private static readonly Color FloorColor = new(214, 208, 190);
     private static readonly Color WallColor = new(70, 76, 90);
-    private static readonly Color DimFloorColor = new(84, 82, 76);
-    private static readonly Color DimWallColor = new(28, 30, 36);
+    private static readonly Color MemoryLineColor = new(96, 106, 130);
     private static readonly Color PlayerColor = new(52, 120, 220);
     private static readonly Color FacingColor = new(220, 40, 40);
 
@@ -529,6 +528,28 @@ internal class GameCore : Game
         }
     }
 
+    private bool ExploredFloor(int x, int y) => _map.IsFloor(x, y) && _fog.IsExplored(x, y);
+
+    private void DrawVisible(RenderContext context, VisibilityPolygon? poly, Vector2 cam)
+    {
+        if (poly is null)
+            return;
+
+        var o = new Vector2(poly.Origin.X * TileSize - cam.X, poly.Origin.Y * TileSize - cam.Y);
+        var pts = poly.Points;
+        for (var i = 0; i < pts.Count; i++)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Count];
+            context.Triangle(ShapeMode.Fill, o.X, o.Y,
+                a.X * TileSize - cam.X, a.Y * TileSize - cam.Y,
+                b.X * TileSize - cam.X, b.Y * TileSize - cam.Y, FloorColor);
+        }
+
+        foreach (var (wx, wy) in poly.Walls)
+            context.Rectangle(ShapeMode.Fill, wx * TileSize - cam.X, wy * TileSize - cam.Y, TileSize, TileSize, WallColor);
+    }
+
     protected override void Draw(RenderContext context)
     {
         context.Clear(0, 0, 0, 255);
@@ -543,18 +564,25 @@ internal class GameCore : Game
         var x1 = Math.Min(_map.Width - 1, (int)MathF.Floor((cam.X + vw) / TileSize));
         var y1 = Math.Min(_map.Height - 1, (int)MathF.Floor((cam.Y + vh - HudHeight) / TileSize));
 
+        // Remembered areas show only wall outlines; the currently seen area is drawn from the exact visibility polygon.
         for (var y = y0; y <= y1; y++)
             for (var x = x0; x <= x1; x++)
             {
-                var look = _fog.IsLookVisible(x, y);
-                if (!_fog.IsExplored(x, y) && !look)
+                if (_map.IsFloor(x, y) || !_fog.IsExplored(x, y))
                     continue;
-                var lit = _fog.IsVisible(x, y);
-                var color = _map.IsFloor(x, y)
-                    ? (lit ? FloorColor : DimFloorColor)
-                    : (lit ? WallColor : DimWallColor);
-                context.Rectangle(ShapeMode.Fill, x * TileSize - cam.X, y * TileSize - cam.Y, TileSize, TileSize, color);
+                float sx = x * TileSize - cam.X, sy = y * TileSize - cam.Y;
+                if (ExploredFloor(x, y - 1))
+                    context.Line(sx, sy, sx + TileSize, sy, MemoryLineColor);
+                if (ExploredFloor(x, y + 1))
+                    context.Line(sx, sy + TileSize, sx + TileSize, sy + TileSize, MemoryLineColor);
+                if (ExploredFloor(x - 1, y))
+                    context.Line(sx, sy, sx, sy + TileSize, MemoryLineColor);
+                if (ExploredFloor(x + 1, y))
+                    context.Line(sx + TileSize, sy, sx + TileSize, sy + TileSize, MemoryLineColor);
             }
+
+        DrawVisible(context, _fog.VisiblePolygon, cam);
+        DrawVisible(context, _fog.LookPolygon, cam);
 
         // Like hostages, the exit is only drawn while it is in the player's line of sight.
         if (_fog.IsVisible(_exit.X, _exit.Y))
