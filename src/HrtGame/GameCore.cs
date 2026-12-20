@@ -25,6 +25,7 @@ internal class GameCore : Game
     private const int HostageCount = HostageSystem.DefaultHostageCount;
     private const float ProximityRadius = HostageSystem.DefaultProximityRadius;
     private const float CompassRadius = 40f;
+    private const int HudHeight = 130;
 
     private static readonly Color HostageColor = new(30, 200, 70);
     private static readonly Color ExitColor = new(40, 110, 255);
@@ -434,7 +435,7 @@ internal class GameCore : Game
         var x0 = Math.Max(0, (int)MathF.Floor(cam.X / TileSize));
         var y0 = Math.Max(0, (int)MathF.Floor(cam.Y / TileSize));
         var x1 = Math.Min(_map.Width - 1, (int)MathF.Floor((cam.X + vw) / TileSize));
-        var y1 = Math.Min(_map.Height - 1, (int)MathF.Floor((cam.Y + vh) / TileSize));
+        var y1 = Math.Min(_map.Height - 1, (int)MathF.Floor((cam.Y + vh - HudHeight) / TileSize));
 
         for (var y = y0; y <= y1; y++)
         for (var x = x0; x <= x1; x++)
@@ -484,6 +485,7 @@ internal class GameCore : Game
         }
         if (_tracerEnd is { } end && _clock < _tracerUntil)
             context.Line(px, py, end.X * TileSize - cam.X, end.Y * TileSize - cam.Y, TracerColor);
+        context.Rectangle(ShapeMode.Fill, 0, vh - HudHeight, vw, HudHeight, new Color(12, 12, 16));
         if (!_rangeMode)
             DrawCompass(context, vw, vh);
         DrawAwarenessBar(context, vw, vh);
@@ -504,7 +506,7 @@ internal class GameCore : Game
             ? HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius)
             : ExitCompass();
         var litColor = _hostages.Any(h => !h.IsFollowing && !h.IsCaptured) ? HudLitColor : HasCapturedHostage ? CapturedColor : ExitColor;
-        float cx = vw / 2f, cy = vh - CompassRadius - 20;
+        float cx = vw / 2f, cy = vh - HudHeight + 28 + CompassRadius + 6;
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius + 6, HudBackColor);
 
@@ -674,7 +676,7 @@ internal class GameCore : Game
         var level = live.Count == 0 ? 0f : live.Max(e => e.Awareness);
         const float w = 240, h = 10;
         var x = (vw - w) / 2f;
-        var y = vh - CompassRadius * 2 - 50;
+        var y = vh - HudHeight + 8;
         context.Rectangle(ShapeMode.Fill, x - 2, y - 2, w + 4, h + 4, HudBackColor);
         if (level > 0)
             context.Rectangle(ShapeMode.Fill, x, y, w * level, h, level >= 1f ? FacingColor : AlertColor);
@@ -685,7 +687,7 @@ internal class GameCore : Game
     {
         return new Vector2(
             Axis(_player.X * TileSize, _map.Width * TileSize, Window.Size.Width),
-            Axis(_player.Y * TileSize, _map.Height * TileSize, Window.Size.Height));
+            Axis(_player.Y * TileSize, _map.Height * TileSize, Window.Size.Height - HudHeight));
 
         static float Axis(float target, float worldSize, float viewSize)
         {
@@ -733,23 +735,71 @@ internal class GameCore : Game
 
     private void DrawCounters(RenderContext context, int vh)
     {
-        var found = _hostages.Count(h => h.IsFollowing);
-        var lines = _rangeMode
-            ? new[] { $"Targets hit: {_targetHits}", $"Shots: {_shots}  Missed: {_targetMisses}" }
-            : new[] { $"Hostages: {found}/{_hostages.Count}", $"Guards: {Alive.Count}" };
-        context.Rectangle(ShapeMode.Fill, 6, vh - 54, 190, 48, HudBackColor);
-        for (var i = 0; i < lines.Length; i++)
-            context.DrawString(lines[i], 12, vh - 48 + i * 20, Color.White);
+        var bandTop = vh - HudHeight;
+        var cx = Window.Size.Width / 2f;
 
         if (_rangeMode)
+        {
+            var lines = new[] { $"Targets hit: {_targetHits}", $"Shots: {_shots}  Missed: {_targetMisses}" };
+            context.Rectangle(ShapeMode.Fill, 6, bandTop + 12, 190, 48, HudBackColor);
+            for (var i = 0; i < lines.Length; i++)
+                context.DrawString(lines[i], 12, bandTop + 18 + i * 20, Color.White);
             return;
+        }
+
+        var found = _hostages.Count(h => h.IsFollowing);
+        var hostageText = $"{found}/{_hostages.Count}";
+        var guardText = $"{Alive.Count}";
+        const float gap = CompassRadius + 40;
+        const float digitH = 42;
+        var y = bandTop + (HudHeight - digitH) / 2f;
+
+        context.DrawString("HOSTAGES", cx - gap - TextWidth(hostageText, digitH), y - 16, HudLitColor);
+        DrawBigText(context, hostageText, cx - gap, y, digitH, HudLitColor, rightAlign: true);
+        context.DrawString("GUARDS", cx + gap, y - 16, AlertColor);
+        DrawBigText(context, guardText, cx + gap, y, digitH, AlertColor, rightAlign: false);
 
         var score = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
         var sx = Window.Size.Width - 156;
-        context.Rectangle(ShapeMode.Fill, sx, vh - 54, 150, 48, HudBackColor);
+        context.Rectangle(ShapeMode.Fill, sx, bandTop + 12, 150, 48, HudBackColor);
         for (var i = 0; i < score.Length; i++)
-            context.DrawString(score[i], sx + 6, vh - 48 + i * 20, Color.White);
+            context.DrawString(score[i], sx + 6, bandTop + 18 + i * 20, Color.White);
     }
+
+    // Seven-segment bit masks (a=top, b=top-right, c=bottom-right, d=bottom, e=bottom-left, f=top-left, g=middle).
+    private static readonly byte[] DigitSegments = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
+
+    private static float CharWidth(char c, float h) => c == '/' ? h * 0.45f : h * 0.55f;
+
+    private static float TextWidth(string text, float h) => text.Sum(c => CharWidth(c, h) + h * 0.15f) - h * 0.15f;
+
+    private static void DrawBigText(RenderContext context, string text, float x, float y, float h, Color color, bool rightAlign)
+    {
+        if (rightAlign)
+            x -= TextWidth(text, h);
+
+        foreach (var c in text)
+        {
+            var w = CharWidth(c, h);
+            var t = h * 0.14f;
+            if (c == '/')
+                context.Line(x + w, y, x, y + h, color);
+            else if (char.IsDigit(c))
+            {
+                var m = DigitSegments[c - '0'];
+                var half = h / 2f;
+                if ((m & 0x01) != 0) context.Rectangle(ShapeMode.Fill, x, y, w, t, color);
+                if ((m & 0x02) != 0) context.Rectangle(ShapeMode.Fill, x + w - t, y, t, half, color);
+                if ((m & 0x04) != 0) context.Rectangle(ShapeMode.Fill, x + w - t, y + half, t, half, color);
+                if ((m & 0x08) != 0) context.Rectangle(ShapeMode.Fill, x, y + h - t, w, t, color);
+                if ((m & 0x10) != 0) context.Rectangle(ShapeMode.Fill, x, y + half, t, half, color);
+                if ((m & 0x20) != 0) context.Rectangle(ShapeMode.Fill, x, y, t, half, color);
+                if ((m & 0x40) != 0) context.Rectangle(ShapeMode.Fill, x, y + half - t / 2f, w, t, color);
+            }
+            x += w + h * 0.15f;
+        }
+    }
+
 
     private void OpenRoundDialog(bool won)
     {
