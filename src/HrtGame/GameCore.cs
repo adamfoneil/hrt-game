@@ -125,6 +125,8 @@ internal class GameCore : Game
     private const float RunStepInterval = 0.3f;
     private const float WalkStepInterval = 0.5f;
     private bool _menuOpen = true;
+    private bool _paused;
+    private Rectangle _resumeBox, _quitBox;
     private bool _rangeMode;
     private bool _firefightMode;
     private Rectangle _normalBox, _firefightBox, _rangeBox;
@@ -230,6 +232,15 @@ internal class GameCore : Game
 
     protected override void KeyPressed(KeyEventArgs e)
     {
+        if (_paused)
+        {
+            if (e.KeyCode == KeyCode.Escape)
+                _paused = false;
+            else if (e.KeyCode == KeyCode.Return || e.KeyCode == KeyCode.Space)
+                Quit();
+            return;
+        }
+
         if (_menuOpen)
         {
             if (e.KeyCode == KeyCode.Alpha1 || e.KeyCode == KeyCode.Return || e.KeyCode == KeyCode.Space)
@@ -286,7 +297,7 @@ internal class GameCore : Game
         else if (e.KeyCode == KeyCode.M)
             _menuOpen = true;
         else if (e.KeyCode == KeyCode.Escape)
-            Quit();
+            _paused = true;
     }
 
     protected override void MousePressed(MouseButtonEventArgs e)
@@ -294,6 +305,14 @@ internal class GameCore : Game
         if (e.Button != MouseButton.Left)
             return;
         var p = e.Position;
+        if (_paused)
+        {
+            if (_resumeBox.Contains((int)p.X, (int)p.Y))
+                _paused = false;
+            else if (_quitBox.Contains((int)p.X, (int)p.Y))
+                Quit();
+            return;
+        }
         if (_menuOpen)
         {
             if (_normalBox.Contains((int)p.X, (int)p.Y))
@@ -507,7 +526,7 @@ internal class GameCore : Game
 
     protected override void Update(float delta)
     {
-        if (_menuOpen || _dialogOpen)
+        if (_menuOpen || _dialogOpen || _paused)
         {
             return;
         }
@@ -859,9 +878,29 @@ internal class GameCore : Game
             DrawRoundDialog(context, vw, vh);
         if (_menuOpen)
             DrawStartMenu(context, vw, vh);
+        if (_paused)
+            DrawPauseMenu(context, vw, vh);
         DrawReticle(context);
 
-        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still {ArmSeconds:0}s), mouse aim, Space/R new map, Esc quit)";
+        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still {ArmSeconds:0}s), mouse aim, Space/R new map, Esc pause)";
+    }
+
+    private void DrawPauseMenu(RenderContext context, int vw, int vh)
+    {
+        context.Rectangle(ShapeMode.Fill, 0, 0, vw, vh, new Color(0, 0, 0, 170));
+        const int w = 400, h = 190;
+        var x = (vw - w) / 2;
+        var y = (vh - h) / 2;
+        context.Rectangle(ShapeMode.Fill, x, y, w, h, new Color(20, 20, 30, 240));
+        context.Rectangle(ShapeMode.Stroke, x, y, w, h, Color.White);
+        context.DrawString("Paused", x + 20, y + 16, Color.White);
+
+        _resumeBox = new Rectangle(x + 20, y + 60, w - 40, 44);
+        _quitBox = new Rectangle(x + 20, y + 116, w - 40, 44);
+        context.Rectangle(ShapeMode.Fill, _resumeBox.X, _resumeBox.Y, _resumeBox.Width, _resumeBox.Height, new Color(40, 130, 60));
+        context.DrawString("Resume (Esc)", _resumeBox.X + 14, _resumeBox.Y + 12, Color.White);
+        context.Rectangle(ShapeMode.Fill, _quitBox.X, _quitBox.Y, _quitBox.Width, _quitBox.Height, new Color(130, 50, 50));
+        context.DrawString("Quit (Enter / Space)", _quitBox.X + 14, _quitBox.Y + 12, Color.White);
     }
 
     /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
