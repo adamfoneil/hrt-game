@@ -113,6 +113,8 @@ internal class GameCore : Game
     private AudioClip _acquireSound = null!;
     private AudioClip _alertAlarm = null!;
     private AudioClip _escapeAlarm = null!;
+    private AudioClip _successSound = null!;
+    private readonly HashSet<Hostage> _exitedHostages = new();
     private AudioClip _pingSound = null!;
     private AudioClip[] _runSteps = Array.Empty<AudioClip>();
     private AudioClip[] _walkSteps = Array.Empty<AudioClip>();
@@ -177,6 +179,7 @@ internal class GameCore : Game
         _acquireSound = LoadAsset(content, "acquire.wav");
         _alertAlarm = LoadAsset(content, "alarm1.wav");
         _escapeAlarm = LoadAsset(content, "alarm2.wav");
+        _successSound = LoadAsset(content, "success.wav");
         _pingSound = LoadAsset(content, "ping1.wav");
         _walkSteps = LoadSteps(content, "walk");
         Regenerate();
@@ -574,6 +577,8 @@ internal class GameCore : Game
                     h.Rush(_player.X, _player.Y, _exit.CentreX, _exit.CentreY, delta);
                 else
                     h.Follow(_player.X, _player.Y, delta);
+                if (_exit.Contains(h.X, h.Y) && _exitedHostages.Add(h))
+                    PlayShot(_successSound);
             }
             else
             {
@@ -1409,6 +1414,7 @@ internal class GameCore : Game
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
         _hostages = _rangeMode || _firefightMode ? Array.Empty<Hostage>() : HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
         _enemies.Clear();
+        _exitedHostages.Clear();
         if (!_rangeMode)
             _enemies.AddRange(EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies));
         _targets.Clear();
