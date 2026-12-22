@@ -79,6 +79,8 @@ internal class GameCore : Game
 
     private const float DroneSize = 15f; // pixels
     private const float DroneRevealSeconds = 4f;
+    private const float DroneSpeedMultiplier = 2f;
+    private const float DroneEvasionMultiplier = 1.25f; // guards need 25% longer to shoot it down
     private static readonly Color DroneColor = new(150, 150, 150);
     private bool _droneActive;
     private float _droneX, _droneY;
@@ -375,7 +377,7 @@ internal class GameCore : Game
                 _dronePath = Pathfinder.FindPath(_map, (int)MathF.Floor(_droneX), (int)MathF.Floor(_droneY),
                     (int)MathF.Floor(target.X), (int)MathF.Floor(target.Y));
             }
-            var remaining = _enemyOptions.PatrolSpeed * delta;
+            var remaining = _enemyOptions.PatrolSpeed * DroneSpeedMultiplier * delta;
             while (remaining > 0)
             {
                 var (wx, wy) = _dronePath.Count > 0 ? _dronePath[0] : (target.X, target.Y);
@@ -407,7 +409,7 @@ internal class GameCore : Game
             }
             var seen = _droneSeen.GetValueOrDefault(g) + delta;
             _droneSeen[g] = seen;
-            if (seen < _enemyOptions.ReactionTime)
+            if (seen < _enemyOptions.ReactionTime * DroneEvasionMultiplier)
                 continue;
             PlayShot(_guardShot);
             _droneRevealUntil[g] = _clock + DroneRevealSeconds;
