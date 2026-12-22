@@ -342,6 +342,13 @@ internal class GameCore : Game
             _droneSeen.Clear();
         }
         _slots[slot] = null;
+        // Shift the opposite bank's powerup to the side just used, so the hand stays put.
+        var other = 1 - slot;
+        if (_slots[other] is { } moved)
+        {
+            _slots[slot] = moved;
+            _slots[other] = null;
+        }
     }
 
     /// <summary>The drone trails the nearest live guard at patrol speed until a guard sees and shoots it.</summary>
