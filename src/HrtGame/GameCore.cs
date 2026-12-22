@@ -146,6 +146,8 @@ internal class GameCore : Game
     private EnemyOptions _enemyOptions = EnemyOptions.For(Difficulty.Normal);
     private Difficulty _difficulty = Difficulty.Normal;
     private readonly List<Enemy> _enemies = new();
+    private readonly List<(float At, Enemy Source)> _pendingSpawns = new();
+    private float _guardAlertUntil;
     private IReadOnlyList<Enemy> Alive => _enemies.Where(e => !e.IsDead).ToList();
     private readonly Random _combatRng = new();
     private bool _showAwareness = true;
@@ -499,6 +501,12 @@ internal class GameCore : Game
     private void UpdatePing(float delta, bool moving)
     {
         _clock += delta;
+        if (_pendingSpawns.Count > 0 && _pendingSpawns[0].At <= _clock)
+        {
+            _enemies.Add(_pendingSpawns[0].Source.SpawnReplacement(_combatRng));
+            _pendingSpawns.RemoveAt(0);
+            _guardAlertUntil = _clock + 3f;
+        }
         _stillTime = moving ? 0 : Math.Min(ArmSeconds, _stillTime + delta);
         if (_pingRadius < 0)
             return;
@@ -739,7 +747,11 @@ internal class GameCore : Game
             EventLog.Write(_clock, "Guard killed by player", guard.X, guard.Y);
             guard.Kill();
             if (!_firefightMode)
-                _enemies.Add(guard.SpawnReplacement(_combatRng));
+            {
+                // Serial queue: each respawn waits a fresh 4-10s after the previous scheduled one.
+                var start = _pendingSpawns.Count > 0 ? Math.Max(_clock, _pendingSpawns[^1].At) : _clock;
+                _pendingSpawns.Add((start + 4f + _combatRng.NextSingle() * 6f, guard));
+            }
             return;
         }
         if (!_rangeMode)
@@ -1293,6 +1305,13 @@ internal class GameCore : Game
         DrawBigText(context, hostageText, cx - gap, y, digitH, HudLitColor, rightAlign: true);
         context.DrawString("GUARDS", cx + gap, y - 16, AlertColor);
         DrawBigText(context, guardText, cx + gap, y, digitH, AlertColor, rightAlign: false);
+        if (_clock < _guardAlertUntil && (int)(_clock * 6) % 2 == 0)
+        {
+            var ax = cx + gap + Math.Max(TextWidth(guardText, digitH), 80f) + 4;
+            var bar = digitH * 0.14f;
+            context.Rectangle(ShapeMode.Fill, ax, y, bar, digitH * 0.65f, Color.Yellow);
+            context.Rectangle(ShapeMode.Fill, ax, y + digitH - bar, bar, bar, Color.Yellow);
+        }
         var hostageLeft = cx - gap - Math.Max(TextWidth(hostageText, digitH), 80f);
         var guardRight = cx + gap + Math.Max(TextWidth(guardText, digitH), 80f);
         DrawPowerupSlots(context, hostageLeft - 16, guardRight + 16, y);
@@ -1414,6 +1433,8 @@ internal class GameCore : Game
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
         _hostages = _rangeMode || _firefightMode ? Array.Empty<Hostage>() : HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
         _enemies.Clear();
+        _pendingSpawns.Clear();
+        _guardAlertUntil = 0;
         _exitedHostages.Clear();
         if (!_rangeMode)
             _enemies.AddRange(EnemySystem.Spawn(_map, _seed, _enemyOptions, _player.X, _player.Y, ExtraEnemies));
