@@ -58,8 +58,11 @@ internal class GameCore : Game
 
     private const float PingArmSeconds = 6f;
     private const float PingArmSecondsCaptured = 4f; // shorter while a hostage is held by a guard
-    private float ArmSeconds => HasCapturedHostage ? PingArmSecondsCaptured : PingArmSeconds;
-    private const float PingMaxRadius = 20f; // tiles
+    private const float PingArmMinSeconds = 1f;
+    // Charge time drops by 1 second each round (floor of 1s).
+    private float ArmSeconds => Math.Max(PingArmMinSeconds, (HasCapturedHostage ? PingArmSecondsCaptured : PingArmSeconds) - (_round - 1));
+    private const float GuardShotHearingRadius = 20f; // tiles
+    private const float PingMaxRadius = GuardShotHearingRadius * 1.5f; // tiles
     private const float PingSpeed = 24f; // tiles per second
     private const float PingRevealSeconds = 1.5f;
     private static readonly Color PingColor = new(255, 0, 255);
@@ -622,7 +625,7 @@ internal class GameCore : Game
     private void UpdateGuardShots()
     {
         foreach (var e in _enemies)
-            if (e.FiredThisFrame && Dist(e.X, e.Y) <= PingMaxRadius)
+            if (e.FiredThisFrame && Dist(e.X, e.Y) <= GuardShotHearingRadius)
             {
                 PlayShot(_guardShot);
                 break;
@@ -858,7 +861,7 @@ internal class GameCore : Game
             DrawStartMenu(context, vw, vh);
         DrawReticle(context);
 
-        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still 6s), mouse aim, Space/R new map, Esc quit)";
+        Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still {ArmSeconds:0}s), mouse aim, Space/R new map, Esc quit)";
     }
 
     /// <summary>Screen-space compass at bottom centre: four arc quadrants plus a centre proximity light.</summary>
