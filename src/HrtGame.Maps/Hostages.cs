@@ -36,6 +36,9 @@ public sealed class Hostage
     /// <summary>Spotted by an enemy and being led to the exit.</summary>
     public bool IsCaptured { get; private set; }
 
+    /// <summary>The guard that captured this hostage, while captured.</summary>
+    public Enemy? Captor { get; private set; }
+
     /// <summary>True once a captured hostage has been delivered to the exit.</summary>
     public bool ReachedExit { get; private set; }
 
@@ -96,6 +99,7 @@ public sealed class Hostage
             if (dx * dx + dy * dy > TouchDistance * TouchDistance)
                 continue;
             IsCaptured = true;
+            Captor = e;
             _path.Clear();
             _path.AddRange(Pathfinder.FindPath(map, (int)X, (int)Y, exit.X, exit.Y));
 
@@ -190,6 +194,7 @@ public sealed class Hostage
             return false;
         IsFollowing = true;
         IsCaptured = false;
+        Captor = null;
         _path.Clear();
         _trail.Clear();
         return true;

@@ -816,7 +816,7 @@ internal class GameCore : Game
         for (var i = 0; i < _hostages.Count; i++)
         {
             var h = _hostages[i];
-            if (!h.IsFollowing && !_showHostages && !HostagePinged(i) && !_fog.IsVisible((int)h.X, (int)h.Y))
+            if (!h.IsFollowing && !h.IsCaptured && !_showHostages && !HostagePinged(i) && !_fog.IsVisible((int)h.X, (int)h.Y))
                 continue;
             context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, h.IsCaptured ? CapturedColor : HostageColor);
         }
@@ -1043,7 +1043,7 @@ internal class GameCore : Game
             var ex = e.X * TileSize - cam.X;
             var ey = e.Y * TileSize - cam.Y;
 
-            var enemyVisible = _revealEnemies || EnemyPinged(ei) || _fog.IsVisible((int)e.X, (int)e.Y)
+            var enemyVisible = _revealEnemies || EnemyPinged(ei) || _hostages.Any(h => h.IsCaptured && h.Captor == e) || _fog.IsVisible((int)e.X, (int)e.Y)
                 || (_droneRevealUntil.TryGetValue(e, out var droneUntil) && droneUntil > _clock);
 
             if (e.IsDead)
