@@ -654,6 +654,7 @@ internal class GameCore : Game
         if (SnapAimActive && SnapTarget() is { } snap)
         {
             snapped = true;
+            EventLog.Write(_clock, "Aim snap in effect - shot locked onto enemy", snap.X, snap.Y);
             var len = Dist(snap.X, snap.Y);
             dx = (snap.X - _player.X) / len;
             dy = (snap.Y - _player.Y) / len;
@@ -1164,16 +1165,23 @@ internal class GameCore : Game
         var m = Mouse.GetPosition();
         const float r = 10, gap = 4, len = 8;
         var e = 0f;
+        var snapColor = ReticleColor;
         if (!_menuOpen && !_dialogOpen)
         {
             var cam = CameraOffset();
-            e = AimSpread((m.X + cam.X) / TileSize, (m.Y + cam.Y) / TileSize) * TileSize;
+            if (SnapAimActive && SnapTarget() is { } snap)
+            {
+                m = new Vector2(snap.X * TileSize - cam.X, snap.Y * TileSize - cam.Y);
+                snapColor = new Color(255, 200, 40, 255);
+            }
+            else
+                e =  AimSpread((m.X + cam.X) / TileSize, (m.Y + cam.Y) / TileSize) * TileSize;
         }
-        DrawRing(context, m.X, m.Y, r + e, ReticleColor);
-        context.Line(m.X - r - len - e, m.Y, m.X - gap - e, m.Y, ReticleColor);
-        context.Line(m.X + gap + e, m.Y, m.X + r + len + e, m.Y, ReticleColor);
-        context.Line(m.X, m.Y - r - len - e, m.X, m.Y - gap - e, ReticleColor);
-        context.Line(m.X, m.Y + gap + e, m.X, m.Y + r + len + e, ReticleColor);
+        DrawRing(context, m.X, m.Y, r + e, snapColor);
+        context.Line(m.X - r - len - e, m.Y, m.X - gap - e, m.Y, snapColor);
+        context.Line(m.X + gap + e, m.Y, m.X + r + len + e, m.Y, snapColor);
+        context.Line(m.X, m.Y - r - len - e, m.X, m.Y - gap - e, snapColor);
+        context.Line(m.X, m.Y + gap + e, m.X, m.Y + r + len + e, snapColor);
     }
 
     private void DrawStartMenu(RenderContext context, int vw, int vh)
