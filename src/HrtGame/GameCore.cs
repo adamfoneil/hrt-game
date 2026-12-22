@@ -666,6 +666,7 @@ internal class GameCore : Game
         RangeTarget? hit = null;
         Enemy? guard = null;
         Hostage? shotHostage = null;
+        var hitWall = false;
         for (var d = 0f; d < MaxShotRange && hit is null && guard is null && shotHostage is null; d += 0.05f)
         {
             x = _player.X + dx * d;
@@ -673,7 +674,10 @@ internal class GameCore : Game
             var tx = (int)MathF.Floor(x);
             var ty = (int)MathF.Floor(y);
             if (!_map.InBounds(tx, ty) || !_map.IsFloor(tx, ty))
+            {
+                hitWall = true;
                 break;
+            }
             hit = _targets.FirstOrDefault(t => t.X == tx && t.Y == ty);
             guard = _enemies.FirstOrDefault(e => !e.IsDead
                 && (e.X - x) * (e.X - x) + (e.Y - y) * (e.Y - y) <= _player.Radius * _player.Radius);
@@ -683,6 +687,9 @@ internal class GameCore : Game
 
         _tracerEnd = new Vector2(x, y);
         _tracerUntil = _clock + 0.06f;
+        if (hitWall)
+            foreach (var e in _enemies)
+                e.ReactToShot(x, y, _player.X, _player.Y, _enemyOptions);
                         if (shotHostage is not null)
                         {
                             EventLog.Write(_clock, "Hostage shot by player - mission failed", shotHostage.X, shotHostage.Y);

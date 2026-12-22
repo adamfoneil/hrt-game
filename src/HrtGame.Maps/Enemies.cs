@@ -53,6 +53,15 @@ public sealed class EnemyOptions
     /// <summary>Probability (0..1) that a guard's shot hits the player.</summary>
     public float Accuracy { get; set; } = 0.75f;
 
+    /// <summary>A player shot that hits a wall within this many tiles of a guard makes him return fire.</summary>
+    public float ShotReactionRadius { get; set; } = 8f;
+
+    public float RetaliationMinDelay { get; set; } = 0.5f;
+    public float RetaliationMaxDelay { get; set; } = 1.5f;
+
+    /// <summary>Probability (0..1) that a guard's return fire hits the player.</summary>
+    public float RetaliationAccuracy { get; set; } = 0.25f;
+
     public int PatrolCount { get; set; } = 1;
     public int EnemiesPerPatrol { get; set; } = 2;
 
@@ -137,6 +146,7 @@ public sealed class Enemy
     private float _searchTimer;
     private float _scanPhase;
     private float _reactTimer;
+    private float _retaliateIn;
     private readonly Random _rng = new();
     private readonly HashSet<Enemy> _knownBodies = new();
 
@@ -221,11 +231,38 @@ public sealed class Enemy
         }
     }
 
+    /// <summary>A player shot struck a wall at (ix, iy). A guard close enough turns alert and returns fire after a random delay.</summary>
+    public void ReactToShot(float ix, float iy, float px, float py, EnemyOptions o)
+    {
+        if (IsDead || State == EnemyState.Engaging || _retaliateIn > 0f)
+            return;
+        var dx = ix - X;
+        var dy = iy - Y;
+        if (dx * dx + dy * dy > o.ShotReactionRadius * o.ShotReactionRadius)
+            return;
+        _retaliateIn = o.RetaliationMinDelay + (float)_rng.NextDouble() * (o.RetaliationMaxDelay - o.RetaliationMinDelay);
+        if (State == EnemyState.Unalerted)
+            State = EnemyState.Suspicious;
+        LastKnown = (px, py);
+        Facing = MathF.Atan2(py - Y, px - X);
+    }
+
     public void Update(TileMap map, float px, float py, float scale, EnemyOptions o, float dt)
     {
         FiredThisFrame = HitPlayer = false;
         if (IsDead)
             return;
+
+        if (_retaliateIn > 0f)
+        {
+            _retaliateIn -= dt;
+            if (_retaliateIn <= 0f)
+            {
+                _retaliateIn = 0f;
+                FiredThisFrame = true;
+                HitPlayer = Detects(map, px, py, o, 1f) && _rng.NextDouble() < o.RetaliationAccuracy;
+            }
+        }
 
         var seen = Detects(map, px, py, o, scale);
         CanSeePlayer = seen;
