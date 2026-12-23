@@ -36,6 +36,16 @@ internal partial class GameCore
         _noticeUntil = _clock + 4f;
     }
 
+    /// <summary>Joiners: ping, plus a warning when the host has gone quiet (a frozen game should say why).</summary>
+    private void DrawConnectionStatus(RenderContext context)
+    {
+        if (_netClient is null || _snap is null)
+            return;
+        context.DrawString($"ping {_netClient.PingMs} ms", 10, 8, Color.Gray);
+        if (_sinceSnapshot > 1f)
+            context.DrawString($"No data from host for {_sinceSnapshot:F0}s - connection stalled or host down", 10, 28, Color.Red);
+    }
+
     private void DrawNotice(RenderContext context)
     {
         if (_notice is not null && _clock < _noticeUntil)
@@ -207,6 +217,11 @@ internal partial class GameCore
 
     private void UpdateConnecting(float delta)
     {
+        if (_netClient is { WasConnected: true, IsConnected: false })
+        {
+            CancelJoin($"Lost connection to the host ({_netClient.DisconnectReason}).");
+            return;
+        }
         if (!_connecting)
             return;
         if (_snap is not null)
@@ -216,7 +231,7 @@ internal partial class GameCore
         }
         _connectingFor += delta;
         if (_connectingFor > ConnectTimeoutSeconds)
-            CancelJoin("Could not connect to the host. Check the code, and that the host's UDP port is reachable.");
+            CancelJoin($"Could not connect to the host ({_netClient?.DisconnectReason ?? "no reply"}). Check the code, and that the host's UDP port is reachable.");
     }
 
     private void DrawConnecting(RenderContext context)

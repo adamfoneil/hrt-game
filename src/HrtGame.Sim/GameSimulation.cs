@@ -106,6 +106,8 @@ public sealed class GameSimulation
     private IReadOnlyList<Hostage> _hostages = Array.Empty<Hostage>();
     private IReadOnlyList<Powerup> _powerups = Array.Empty<Powerup>();
     private int _tick;
+
+    public int Tick => _tick;
     private int _generation;
 
     public GameSimulation(GameConfig config)

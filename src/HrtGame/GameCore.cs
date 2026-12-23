@@ -731,6 +731,7 @@ internal partial class GameCore : Game
             DrawPauseMenu(context, vw, vh);
         DrawHostInfo(context);
         DrawNotice(context);
+        DrawConnectionStatus(context);
         DrawReticle(context);
 
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still {ArmSeconds:0}s), mouse aim, Space/R new map, Esc pause)";
