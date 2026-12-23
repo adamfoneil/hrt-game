@@ -6,6 +6,7 @@ namespace HrtGame.Sim;
 public sealed record WorldSnapshot(
     int Tick,
     float Time,
+    LevelSnapshot Level,
     IReadOnlyList<PlayerSnapshot> Players,
     IReadOnlyList<EnemySnapshot> Enemies,
     IReadOnlyList<HostageSnapshot> Hostages,
@@ -14,6 +15,24 @@ public sealed record WorldSnapshot(
     ScoreSnapshot Score,
     RoundPhase Phase,
     IReadOnlyList<GameEvent> Events);
+
+/// <summary>
+/// What a client needs to rebuild the level locally (map from seed and options) plus round-level numbers.
+/// <see cref="Generation"/> changes whenever the host builds a new level.
+/// </summary>
+public sealed record LevelSnapshot(
+    int Generation,
+    int Seed,
+    MazeOptions Maze,
+    float VisionRadius,
+    GameMode Mode,
+    Difficulty Difficulty,
+    int Round,
+    int HostageTotal,
+    int FirefightGuards,
+    float ArmSeconds,
+    bool GuardIncreaseDue,
+    LevelExit Exit);
 
 public enum RoundPhase
 {
@@ -29,6 +48,9 @@ public sealed record PlayerSnapshot(
     int Id,
     float X,
     float Y,
+    float PrevX,
+    float PrevY,
+    float Radius,
     float Facing,
     bool IsMoving,
     bool Stealth,
@@ -37,11 +59,16 @@ public sealed record PlayerSnapshot(
     float PingRadius,
     IReadOnlyList<PowerupKind?> Slots,
     float SnapAimRemaining,
+    SnapTargetSnapshot? SnapTarget,
     DroneSnapshot? Drone,
     bool ExitRevealed,
+    IReadOnlyList<int> RevealedEnemies,
+    IReadOnlyList<int> RevealedHostages,
     int Shots,
     int TargetHits,
     int TargetMisses);
+
+public sealed record SnapTargetSnapshot(float X, float Y);
 
 public sealed record DroneSnapshot(float X, float Y);
 

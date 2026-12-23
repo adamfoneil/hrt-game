@@ -1,4 +1,4 @@
-using HrtGame.Maps;
+﻿using HrtGame.Maps;
 
 namespace HrtGame.Sim;
 
@@ -82,7 +82,7 @@ public sealed class GameSimulation
     private const float TargetLifetime = 4f;
     private const int MaxTargets = 4;
     private const float MaxShotRange = 30f; // tiles
-    private const float SpreadPerTile = 0.04f; // shot scatter radius (tiles) per tile of reticle distance
+    public const float SpreadPerTile = 0.04f; // shot scatter radius (tiles) per tile of reticle distance
 
     private readonly Random _seedSource = new();
     private readonly Random _combatRng = new();
@@ -100,6 +100,7 @@ public sealed class GameSimulation
     private IReadOnlyList<Hostage> _hostages = Array.Empty<Hostage>();
     private IReadOnlyList<Powerup> _powerups = Array.Empty<Powerup>();
     private int _tick;
+    private int _generation;
 
     public GameSimulation(GameConfig config)
     {
@@ -212,6 +213,7 @@ public sealed class GameSimulation
     private void Build(int seed)
     {
         Seed = seed;
+        _generation++;
         Phase = RoundPhase.Playing;
         Map = MazeGenerator.Generate(seed, _maze);
         var body = Player.SpawnRandom(Map, seed);
@@ -701,18 +703,32 @@ public sealed class GameSimulation
     /// <summary>Plain-data view of the world; includes (and clears) any pending events.</summary>
     public WorldSnapshot GetSnapshot()
     {
-        var players = _players.Select(p => new PlayerSnapshot(
-            p.Id, p.X, p.Y, p.Body.Facing, p.IsMoving, p.Stealth, false,
-            Math.Clamp(p.StillTime / ArmSeconds, 0f, 1f), p.PingRadius,
-            p.Slots.ToArray(), Math.Max(0f, p.SnapAimUntil - Time),
-            p.DroneActive ? new DroneSnapshot(p.DroneX, p.DroneY) : null,
-            p.ExitRevealed, p.Shots, p.TargetHits, p.TargetMisses)).ToList();
+        var players = _players.Select(p =>
+        {
+            var snap = SnapAimActive(p) ? SnapTarget(p) : null;
+            var revealedEnemies = Enumerable.Range(0, _enemies.Count)
+                .Where(i => (i < p.EnemyRevealUntil.Length && p.EnemyRevealUntil[i] > Time)
+                    || (p.DroneRevealUntil.TryGetValue(_enemies[i], out var until) && until > Time))
+                .ToArray();
+            var revealedHostages = Enumerable.Range(0, _hostages.Count)
+                .Where(i => i < p.HostageRevealUntil.Length && p.HostageRevealUntil[i] > Time)
+                .ToArray();
+            return new PlayerSnapshot(
+                p.Id, p.X, p.Y, p.PrevX, p.PrevY, p.Body.Radius, p.Body.Facing, p.IsMoving, p.Stealth, false,
+                Math.Clamp(p.StillTime / ArmSeconds, 0f, 1f), p.PingRadius,
+                p.Slots.ToArray(), Math.Max(0f, p.SnapAimUntil - Time),
+                snap is null ? null : new SnapTargetSnapshot(snap.X, snap.Y),
+                p.DroneActive ? new DroneSnapshot(p.DroneX, p.DroneY) : null,
+                p.ExitRevealed, revealedEnemies, revealedHostages, p.Shots, p.TargetHits, p.TargetMisses);
+        }).ToList();
         var enemies = _enemies.Select((e, i) => new EnemySnapshot(i, e.X, e.Y, e.Facing, e.State, e.Awareness, e.IsDead)).ToList();
         var hostages = _hostages.Select((h, i) => new HostageSnapshot(
             i, h.X, h.Y, h.IsFollowing, h.IsCaptured,
             h.Captor is { } c && _enemies.IndexOf(c) is var ci && ci >= 0 ? ci : null, h.EscapeProgress)).ToList();
         var targets = _targets.Select(t => new TargetSnapshot(t.X, t.Y)).ToList();
-        return new WorldSnapshot(_tick, Time, players, enemies, hostages, _powerups, targets,
+        var level = new LevelSnapshot(_generation, Seed, _maze, _visionRadius, Mode, Difficulty, Round,
+            HostageTotal, FirefightGuards, ArmSeconds, GuardIncreaseDue, Exit);
+        return new WorldSnapshot(_tick, Time, level, players, enemies, hostages, _powerups, targets,
             new ScoreSnapshot(Wins, Losses), Phase, TakeEvents());
     }
 }

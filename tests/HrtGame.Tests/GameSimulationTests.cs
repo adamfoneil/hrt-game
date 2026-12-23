@@ -76,4 +76,33 @@ public class GameSimulationTests
         Assert.Empty(sim.Hostages);
         Assert.Equal(3, sim.Seed);
     }
+
+    [Fact]
+    public void Snapshot_carries_level_info_and_generation_changes_on_regenerate()
+    {
+        var sim = Create();
+        var first = sim.GetSnapshot();
+        Assert.Equal(sim.Seed, first.Level.Seed);
+        Assert.Equal(sim.Hostages.Count, first.Hostages.Count);
+        Assert.Equal(first.Level.Exit, sim.Exit);
+
+        sim.Handle(new RegenerateCommand());
+        var second = sim.GetSnapshot();
+        Assert.NotEqual(first.Level.Generation, second.Level.Generation);
+
+        // A client can rebuild the identical map from the snapshot alone.
+        var map = MazeGenerator.Generate(second.Level.Seed, second.Level.Maze);
+        Assert.Equal(sim.Map.Width, map.Width);
+        Assert.Equal(sim.Map.IsFloor(1, 1), map.IsFloor(1, 1));
+    }
+
+    [Fact]
+    public void Snapshot_exposes_previous_position_for_interpolation()
+    {
+        var sim = Create();
+        sim.Step(GameSimulation.TickSeconds, new PlayerInput(1, 0, 0, 0, false, InputCommands.None));
+        var p = sim.GetSnapshot().Players[0];
+        Assert.Equal(sim.Players[0].PrevX, p.PrevX);
+        Assert.Equal(sim.Players[0].X, p.X);
+    }
 }

@@ -97,53 +97,47 @@ internal class GameCore : Game
     private float _accumulator;
     private const int MaxStepsPerFrame = 5;
 
-    // Read-only views onto the simulation so the drawing code below reads like it always did.
-    private PlayerState _ps => _sim.Players[0];
-    private Player _player => _ps.Body;
-    private TileMap _map => _sim.Map;
-    private LevelExit _exit => _sim.Exit;
-    private IReadOnlyList<Hostage> _hostages => _sim.Hostages;
-    private IReadOnlyList<Enemy> _enemies => _sim.Enemies;
-    private IReadOnlyList<Enemy> Alive => _sim.Alive;
-    private IReadOnlyList<Powerup> _powerups => _sim.Powerups;
-    private IReadOnlyList<RangeTarget> _targets => _sim.Targets;
-    private EnemyOptions _enemyOptions => _sim.EnemyOptions;
-    private PlayerStealthOptions _stealthOptions => _sim.StealthOptions;
-    private float _clock => _sim.Time;
-    private int _round => _sim.Round;
-    private int _seed => _sim.Seed;
-    private bool _rangeMode => _sim.Mode == GameMode.Range;
-    private bool _firefightMode => _sim.Mode == GameMode.Firefight;
-    private bool HasCapturedHostage => _sim.HasCapturedHostage;
-    private bool SnapAimActive => _sim.SnapAimActive(_ps);
-    private float ArmSeconds => _sim.ArmSeconds;
-    private int HostageTotal => _sim.HostageTotal;
-    private int FirefightGuards => _sim.FirefightGuards;
+    // The client only ever sees the world through the latest snapshot.
+    private WorldSnapshot _snap = null!;
+    private TileMap _map = null!;
+    private int _mapGeneration = -1;
+    private EnemyOptions _enemyOptions = null!;
+    private readonly PlayerStealthOptions _stealthOptions = new();
+    private LevelSnapshot _level => _snap.Level;
+    private PlayerSnapshot _ps => _snap.Players[0];
+    private LevelExit _exit => _level.Exit;
+    private IReadOnlyList<HostageSnapshot> _hostages => _snap.Hostages;
+    private IReadOnlyList<EnemySnapshot> _enemies => _snap.Enemies;
+    private IReadOnlyList<EnemySnapshot> Alive => _snap.Enemies.Where(e => !e.IsDead).ToList();
+    private IReadOnlyList<Powerup> _powerups => _snap.Powerups;
+    private IReadOnlyList<TargetSnapshot> _targets => _snap.Targets;
+    private float _clock => _snap.Time;
+    private int _round => _level.Round;
+    private int _seed => _level.Seed;
+    private bool _rangeMode => _level.Mode == GameMode.Range;
+    private bool _firefightMode => _level.Mode == GameMode.Firefight;
+    private bool HasCapturedHostage => _hostages.Any(h => h.IsCaptured);
+    private bool SnapAimActive => _ps.SnapTarget is not null;
+    private float ArmSeconds => _level.ArmSeconds;
+    private int HostageTotal => _level.HostageTotal;
+    private int FirefightGuards => _level.FirefightGuards;
     private const int FirefightStartGuards = GameSimulation.FirefightStartGuards;
     private bool _stealth => _ps.Stealth;
     private float _pingRadius => _ps.PingRadius;
-    private float _stillTime => _ps.StillTime;
-    private PowerupKind?[] _slots => _ps.Slots;
-    private bool _droneActive => _ps.DroneActive;
-    private float _droneX => _ps.DroneX;
-    private float _droneY => _ps.DroneY;
-    private Dictionary<Enemy, float> _droneRevealUntil => _ps.DroneRevealUntil;
+    private float _pingCharge => _ps.PingCharge;
+    private IReadOnlyList<PowerupKind?> _slots => _ps.Slots;
     private bool _exitRevealed => _ps.ExitRevealed;
-    private float _snapAimUntil => _ps.SnapAimUntil;
-    private bool _guardIncreaseDue => _sim.GuardIncreaseDue;
-    private int _wins => _sim.Wins;
-    private int _losses => _sim.Losses;
+    private bool _guardIncreaseDue => _level.GuardIncreaseDue;
+    private int _wins => _snap.Score.Wins;
+    private int _losses => _snap.Score.Losses;
     private int _shots => _ps.Shots;
     private int _targetHits => _ps.TargetHits;
     private int _targetMisses => _ps.TargetMisses;
-    private float[] _enemyRevealUntil => _ps.EnemyRevealUntil;
-    private float[] _hostageRevealUntil => _ps.HostageRevealUntil;
 
     // Player position blended between the last two simulation ticks so motion is smooth at any frame rate.
     private float _alpha = 1f;
-    private float ViewX => _ps.PrevX + (_player.X - _ps.PrevX) * _alpha;
-    private float ViewY => _ps.PrevY + (_player.Y - _ps.PrevY) * _alpha;
-
+    private float ViewX => _ps.PrevX + (_ps.X - _ps.PrevX) * _alpha;
+    private float ViewY => _ps.PrevY + (_ps.Y - _ps.PrevY) * _alpha;
     private FogOfWar _fog = null!; // client-side visibility and explored memory, drawn from the player's position
     private readonly float _visionRadius;
     private readonly MazeOptions _options;
@@ -153,6 +147,7 @@ internal class GameCore : Game
         _visionRadius = visionRadius;
         _options = options;
         _sim = new GameSimulation(new GameConfig(seed ?? Random.Shared.Next(), options, GameMode.Csar, Difficulty.Normal, 1, 0, 0, visionRadius));
+        Sync();
     }
 
     protected override void Initialize(IContentProvider content)
@@ -273,7 +268,7 @@ internal class GameCore : Game
             _showHostages = !_showHostages;
         else if (e.KeyCode == KeyCode.F3)
         {
-            _sim.Handle(new SetDifficultyCommand((Difficulty)(((int)_sim.Difficulty + 1) % 3)));
+            _sim.Handle(new SetDifficultyCommand((Difficulty)(((int)_level.Difficulty + 1) % 3)));
             Regenerate();
         }
         else if (e.KeyCode == KeyCode.Grave)
@@ -324,13 +319,23 @@ internal class GameCore : Game
             StartNextRound();
     }
 
-    private bool EnemyPinged(int i) => i < _enemyRevealUntil.Length && _enemyRevealUntil[i] > _clock;
-    private bool HostagePinged(int i) => i < _hostageRevealUntil.Length && _hostageRevealUntil[i] > _clock;
+    /// <summary>Takes the latest snapshot and rebuilds the local map when the host has generated a new level.</summary>
+    private void Sync()
+    {
+        _snap = _sim.GetSnapshot();
+        _enemyOptions = EnemyOptions.For(_level.Difficulty);
+        if (_level.Generation != _mapGeneration)
+        {
+            _mapGeneration = _level.Generation;
+            _map = MazeGenerator.Generate(_level.Seed, _level.Maze);
+        }
+    }
 
     private void ResetView()
     {
+        Sync();
         _fog = new FogOfWar(_map, _visionRadius);
-        _fog.Update(_player.X, _player.Y);
+        _fog.Update(_ps.X, _ps.Y);
         _guardAlertUntil = 0;
         _tracerEnd = null;
         _alpha = 1f;
@@ -341,7 +346,7 @@ internal class GameCore : Game
     private void StartGame(bool range, bool firefight = false)
     {
         var mode = range ? GameMode.Range : firefight ? GameMode.Firefight : GameMode.Csar;
-        _sim.Handle(new StartGameCommand(new GameConfig(Random.Shared.Next(), _options, mode, _sim.Difficulty, 1, 0, 0, _visionRadius)));
+        _sim.Handle(new StartGameCommand(new GameConfig(Random.Shared.Next(), _options, mode, _level.Difficulty, 1, 0, 0, _visionRadius)));
         _menuOpen = false;
         _dialogOpen = false;
         ResetView();
@@ -384,10 +389,11 @@ internal class GameCore : Game
                 _pendingCommands = InputCommands.None;
             _accumulator -= GameSimulation.TickSeconds;
             steps++;
-            _fog.Update(_player.X, _player.Y, _player.Facing);
             if (_sim.Phase != RoundPhase.Playing)
                 break;
         }
+        Sync();
+        _fog.Update(_ps.X, _ps.Y, _ps.Facing);
         _alpha = Math.Clamp(_accumulator / GameSimulation.TickSeconds, 0f, 1f);
 
         UpdateFootsteps(_ps.IsMoving);
@@ -397,7 +403,7 @@ internal class GameCore : Game
     private void HandleEvents()
     {
         var guardHeard = false;
-        foreach (var ev in _sim.TakeEvents())
+        foreach (var ev in _snap.Events)
         {
             switch (ev)
             {
@@ -407,8 +413,8 @@ internal class GameCore : Game
                     _tracerUntil = _clock + 0.06f;
                     break;
                 case GuardFired g:
-                    var dx = g.X - _player.X;
-                    var dy = g.Y - _player.Y;
+                    var dx = g.X - _ps.X;
+                    var dy = g.Y - _ps.Y;
                     guardHeard |= dx * dx + dy * dy <= GameSimulation.GuardShotHearingRadius * GameSimulation.GuardShotHearingRadius;
                     break;
                 case DroneDestroyed:
@@ -535,8 +541,8 @@ internal class GameCore : Game
 
         var px = ViewX * TileSize - cam.X;
         var py = ViewY * TileSize - cam.Y;
-        var radius = _player.Radius * TileSize;
-        var dir = new Vector2(MathF.Cos(_player.Facing), MathF.Sin(_player.Facing));
+        var radius = _ps.Radius * TileSize;
+        var dir = new Vector2(MathF.Cos(_ps.Facing), MathF.Sin(_ps.Facing));
         context.Circle(ShapeMode.Fill, px, py, radius, PlayerColor);
         context.Circle(ShapeMode.Fill, px + dir.X * radius * 0.65f, py + dir.Y * radius * 0.65f, radius * 0.3f, FacingColor);
 
@@ -546,14 +552,14 @@ internal class GameCore : Game
         for (var i = 0; i < _hostages.Count; i++)
         {
             var h = _hostages[i];
-            if (!h.IsFollowing && !h.IsCaptured && !_showHostages && !HostagePinged(i) && !_fog.IsVisible((int)h.X, (int)h.Y))
+            if (!h.IsFollowing && !h.IsCaptured && !_showHostages && !_ps.RevealedHostages.Contains(h.Id) && !_fog.IsVisible((int)h.X, (int)h.Y))
                 continue;
             context.Circle(ShapeMode.Fill, h.X * TileSize - cam.X, h.Y * TileSize - cam.Y, TileSize * 0.3f, h.IsCaptured ? CapturedColor : HostageColor);
         }
 
         DrawEnemies(context, cam);
-        if (_droneActive)
-            context.Rectangle(ShapeMode.Fill, _droneX * TileSize - cam.X - DroneSize / 2, _droneY * TileSize - cam.Y - DroneSize / 2, DroneSize, DroneSize, DroneColor);
+        if (_ps.Drone is { } drone)
+            context.Rectangle(ShapeMode.Fill, drone.X * TileSize - cam.X - DroneSize / 2, drone.Y * TileSize - cam.Y - DroneSize / 2, DroneSize, DroneSize, DroneColor);
         foreach (var t in _targets)
         {
             var tx = t.X * TileSize - cam.X;
@@ -605,7 +611,7 @@ internal class GameCore : Game
     private void DrawCompass(RenderContext context, int vw, int vh)
     {
         var state = _hostages.Any(h => !h.IsFollowing && !h.IsCaptured)
-            ? HostageSystem.Evaluate(_player.X, _player.Y, _hostages, ProximityRadius)
+            ? EvaluateHostages()
             : ExitCompass();
         var litColor = _hostages.Any(h => !h.IsFollowing && !h.IsCaptured) ? HudLitColor : HasCapturedHostage ? CapturedColor : ExitColor;
         var litDirections = new HashSet<CompassDirection>();
@@ -616,8 +622,8 @@ internal class GameCore : Game
             litColor = FirefightFarColor;
             foreach (var g in Alive)
             {
-                var dx = g.X - _player.X;
-                var dy = g.Y - _player.Y;
+                var dx = g.X - _ps.X;
+                var dy = g.Y - _ps.Y;
                 if (dx * dx + dy * dy <= ProximityRadius * ProximityRadius)
                     centreLit = true;
                 else
@@ -661,7 +667,7 @@ internal class GameCore : Game
     {
         if (!SnapAimActive)
             return;
-        var remaining = (_snapAimUntil - _clock) / PowerupSystem.SnapAimSeconds;
+        var remaining = _ps.SnapAimRemaining / PowerupSystem.SnapAimSeconds;
         DrawProgressArc(context, cx, cy, CompassRadius + 20, Math.Clamp(remaining, 0f, 1f), PowerupColor);
     }
 
@@ -707,7 +713,7 @@ internal class GameCore : Game
     private void DrawPowerupSlots(RenderContext context, float leftEdge, float rightEdge, float y)
     {
         const float size = 44;
-        for (var i = 0; i < _slots.Length; i++)
+        for (var i = 0; i < _slots.Count; i++)
         {
             var x = i == 0 ? leftEdge - size : rightEdge;
             if (_slots[i] is { } slotKind)
@@ -722,7 +728,7 @@ internal class GameCore : Game
     private void DrawPingMeter(RenderContext context, float cx, float cy)
     {
         var r = CompassRadius + 12;
-        var progress = Math.Clamp(_stillTime / ArmSeconds, 0f, 1f);
+        var progress = _pingCharge;
         var armed = progress >= 1f;
         var color = armed ? PingColor : PingMeterColor;
         DrawProgressArc(context, cx, cy, r, progress, color);
@@ -759,16 +765,16 @@ internal class GameCore : Game
     private void DrawHostileIndicator(RenderContext context, float cx, float cy)
     {
         const float maxRange = 12f; // tiles; enemies farther than this aren't detected, at this distance the indicator is yellow
-        Enemy? nearest = null;
+        EnemySnapshot? nearest = null;
         var best = float.MaxValue;
         foreach (var e in Alive)
         {
-            var d = (e.X - _player.X) * (e.X - _player.X) + (e.Y - _player.Y) * (e.Y - _player.Y);
+            var d = (e.X - _ps.X) * (e.X - _ps.X) + (e.Y - _ps.Y) * (e.Y - _ps.Y);
             if (d < best) { best = d; nearest = e; }
         }
 
         var detected = nearest is not null && best <= maxRange * maxRange;
-        var direction = !detected || nearest is null ? (CompassDirection?)null : HostageSystem.QuadrantFor(nearest.X - _player.X, nearest.Y - _player.Y);
+        var direction = !detected || nearest is null ? (CompassDirection?)null : HostageSystem.QuadrantFor(nearest.X - _ps.X, nearest.Y - _ps.Y);
         var t = Math.Clamp(MathF.Sqrt(best) / maxRange, 0f, 1f);
         var hostileColor = new Color(255, (int)(220 * t), 0);
 
@@ -789,10 +795,28 @@ internal class GameCore : Game
         }
     }
 
+    private CompassState EvaluateHostages()
+    {
+        HostageSnapshot? nearest = null;
+        var best = float.MaxValue;
+        foreach (var h in _hostages)
+        {
+            if (h.IsCaptured || h.IsFollowing)
+                continue;
+            var dx = h.X - _ps.X;
+            var dy = h.Y - _ps.Y;
+            var d = dx * dx + dy * dy;
+            if (d < best) { best = d; nearest = h; }
+        }
+        return nearest is null
+            ? new CompassState(null, false)
+            : new CompassState(HostageSystem.QuadrantFor(nearest.X - _ps.X, nearest.Y - _ps.Y), best <= ProximityRadius * ProximityRadius);
+    }
+
     private CompassState ExitCompass()
     {
-        var dx = _exit.CentreX - _player.X;
-        var dy = _exit.CentreY - _player.Y;
+        var dx = _exit.CentreX - _ps.X;
+        var dy = _exit.CentreY - _ps.Y;
         return new CompassState(HostageSystem.QuadrantFor(dx, dy), dx * dx + dy * dy <= ProximityRadius * ProximityRadius);
     }
 
@@ -802,16 +826,16 @@ internal class GameCore : Game
         for (var ei = 0; ei < _enemies.Count; ei++)
         {
             var e = _enemies[ei];
+            var revealed = _ps.RevealedEnemies.Contains(e.Id);
             var ex = e.X * TileSize - cam.X;
             var ey = e.Y * TileSize - cam.Y;
 
-            var enemyVisible = _revealEnemies || EnemyPinged(ei) || _hostages.Any(h => h.IsCaptured && h.Captor == e) || _fog.IsVisible((int)e.X, (int)e.Y)
-                || (_droneRevealUntil.TryGetValue(e, out var droneUntil) && droneUntil > _clock);
+            var enemyVisible = _revealEnemies || revealed || _hostages.Any(h => h.IsCaptured && h.CaptorId == e.Id) || _fog.IsVisible((int)e.X, (int)e.Y);
 
             if (e.IsDead)
             {
                 if (enemyVisible)
-                    context.Circle(ShapeMode.Fill, ex, ey, _player.Radius * TileSize, BodyColor);
+                    context.Circle(ShapeMode.Fill, ex, ey, _ps.Radius * TileSize, BodyColor);
                 continue;
             }
             if (_showAwareness && enemyVisible)
@@ -838,7 +862,7 @@ internal class GameCore : Game
             if (!enemyVisible)
                 continue;
 
-            var radius = _player.Radius * TileSize;
+            var radius = _ps.Radius * TileSize;
             var dir = new Vector2(MathF.Cos(e.Facing), MathF.Sin(e.Facing));
             context.Circle(ShapeMode.Fill, ex, ey, radius, EnemyColor);
             context.Circle(ShapeMode.Fill, ex + dir.X * radius * 0.65f, ey + dir.Y * radius * 0.65f, radius * 0.3f, FacingColor);
@@ -902,8 +926,6 @@ internal class GameCore : Game
         }
     }
 
-    private bool AllRescued => _sim.AllRescued;
-
     private void DrawReticle(RenderContext context)
     {
         var m = Mouse.GetPosition();
@@ -913,13 +935,17 @@ internal class GameCore : Game
         if (!_menuOpen && !_dialogOpen)
         {
             var cam = CameraOffset();
-            if (SnapAimActive && _sim.SnapTarget(_ps) is { } snap)
+            if (_ps.SnapTarget is { } snap)
             {
                 m = new Vector2(snap.X * TileSize - cam.X, snap.Y * TileSize - cam.Y);
                 snapColor = new Color(255, 200, 40, 255);
             }
             else
-                e = _sim.AimSpread(_ps, (m.X + cam.X) / TileSize, (m.Y + cam.Y) / TileSize) * TileSize;
+                {
+                var rdx = (m.X + cam.X) / TileSize - _ps.X;
+                var rdy = (m.Y + cam.Y) / TileSize - _ps.Y;
+                e = MathF.Sqrt(rdx * rdx + rdy * rdy) * GameSimulation.SpreadPerTile * TileSize;
+            }
         }
         DrawRing(context, m.X, m.Y, r + e, snapColor);
         context.Line(m.X - r - len - e, m.Y, m.X - gap - e, m.Y, snapColor);
