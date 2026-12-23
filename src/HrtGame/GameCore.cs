@@ -152,6 +152,7 @@ internal class GameCore : Game
     private readonly Random _combatRng = new();
     private bool _showAwareness = true;
     private bool _revealEnemies;
+    private bool _exitRevealed;
     private bool _stealth;
 
     private IReadOnlyList<Hostage> _hostages = Array.Empty<Hostage>();
@@ -370,8 +371,13 @@ internal class GameCore : Game
             _dronePath.Clear();
             _droneSeen.Clear();
         }
+        else if (kind == PowerupKind.ExitRevealer)
+        {
+            if (_exitRevealed)
+                return;
+            _exitRevealed = true;
+        }
         _slots[slot] = null;
-        // Shift the opposite bank's powerup to the side just used, so the hand stays put.
         var other = 1 - slot;
         if (_slots[other] is { } moved)
         {
@@ -845,7 +851,7 @@ internal class GameCore : Game
         DrawVisible(context, _fog.VisiblePolygon, cam);
 
         // Like hostages, the exit is only drawn while it is in the player's line of sight.
-        if (_fog.IsVisible(_exit.X, _exit.Y))
+        if (!_firefightMode && (_exitRevealed || _fog.IsVisible(_exit.X, _exit.Y)))
             context.Rectangle(ShapeMode.Fill, _exit.X * TileSize - cam.X, _exit.Y * TileSize - cam.Y, TileSize, TileSize, ExitColor);
 
         foreach (var p in _powerups)
@@ -1000,6 +1006,18 @@ internal class GameCore : Game
                 context.Line(cx + sx * h, cy + sy * h, rx, ry, PowerupMarkColor);
                 DrawRing(context, rx, ry, size * 0.1f, PowerupMarkColor);
             }
+            return;
+        }
+        if (kind == PowerupKind.ExitRevealer)
+        {
+            // Open door: frame, dark opening, and a swung-open leaf with a knob.
+            float l = x + size * 0.22f, rgt = x + size * 0.78f, t = y + size * 0.14f, b = y + size * 0.86f;
+            context.Rectangle(ShapeMode.Fill, l, t, rgt - l, b - t, PowerupMarkColor);
+            var leafR = l + (rgt - l) * 0.45f;
+            context.Rectangle(ShapeMode.Fill, leafR, t + size * 0.06f, rgt - leafR - size * 0.06f, b - t - size * 0.06f, PowerupColor);
+            context.Line(l, t, leafR, t + size * 0.06f, PowerupColor);
+            context.Line(l, b, leafR, b, PowerupColor);
+            context.Circle(ShapeMode.Fill, leafR + size * 0.06f, cy + size * 0.04f, MathF.Max(1.5f, size * 0.05f), PowerupMarkColor);
             return;
         }
         var r = size * 0.27f;
@@ -1451,7 +1469,11 @@ internal class GameCore : Game
         reserved.AddRange(snapAims.Select(p => (p.X, p.Y)));
         var drones = _rangeMode ? Array.Empty<Powerup>()
             : PowerupSystem.Place(_map, _seed, PowerupKind.Drone, PowerupSystem.DefaultDroneCount, reserved);
-        _powerups = snapAims.Concat(drones).ToList();
+        reserved.AddRange(drones.Select(p => (p.X, p.Y)));
+        var revealers = _rangeMode || _firefightMode ? Array.Empty<Powerup>()
+            : PowerupSystem.Place(_map, _seed, PowerupKind.ExitRevealer, PowerupSystem.DefaultExitRevealerCount, reserved);
+        _exitRevealed = false;
+        _powerups = snapAims.Concat(drones).Concat(revealers).ToList();
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_player.X, _player.Y);
     }

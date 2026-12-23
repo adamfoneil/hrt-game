@@ -4,6 +4,8 @@ public enum PowerupKind
 {
     SnapAim,
     Drone,
+    /// <summary>Banked like the others; when used, shows the exit tile through the fog for the rest of the level.</summary>
+    ExitRevealer,
 }
 
 /// <summary>A pickup lying on a floor tile.</summary>
@@ -13,6 +15,7 @@ public static class PowerupSystem
 {
     public const int DefaultSnapAimCount = 2;
     public const int DefaultDroneCount = 1;
+    public const int DefaultExitRevealerCount = 1;
 
     /// <summary>Seconds snap aim stays active once used.</summary>
     public const float SnapAimSeconds = 30f;
