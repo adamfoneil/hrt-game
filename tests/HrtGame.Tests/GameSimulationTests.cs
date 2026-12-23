@@ -105,4 +105,27 @@ public class GameSimulationTests
         Assert.Equal(sim.Players[0].PrevX, p.PrevX);
         Assert.Equal(sim.Players[0].X, p.X);
     }
+
+    [Fact]
+    public void Each_player_is_driven_by_their_own_input_and_time_advances_once_per_tick()
+    {
+        var sim = Create(GameMode.Range);
+        var second = sim.AddPlayer();
+        var start = second.X;
+        var startY = second.Y;
+        var t0 = sim.Time;
+        var moved = false;
+        foreach (var (dx, dy) in new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) })
+        {
+            var inputs = new Dictionary<int, PlayerInput> { [second.Id] = new PlayerInput(dx, dy, 0, 0, false, InputCommands.None) };
+            for (var i = 0; i < 10; i++)
+                sim.Step(GameSimulation.TickSeconds, inputs);
+            moved = second.X != start || second.Y != startY;
+            if (moved) break;
+        }
+        Assert.True(moved);
+        Assert.Equal(sim.Players[0].PrevX, sim.Players[0].X);
+        Assert.Equal(2, sim.GetSnapshot().Players.Count);
+        Assert.Equal(t0 + sim.GetSnapshot().Tick * GameSimulation.TickSeconds, sim.Time, 3);
+    }
 }

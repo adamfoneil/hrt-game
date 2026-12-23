@@ -28,6 +28,7 @@ public sealed class PlayerState
     public float PrevY { get; internal set; }
 
     public bool Stealth { get; internal set; }
+    public bool IsDead { get; internal set; }
     public bool IsMoving { get; internal set; }
 
     public float StillTime { get; internal set; }
@@ -90,6 +91,7 @@ public sealed class GameSimulation
     private readonly List<Enemy> _enemies = new();
     private readonly List<(float At, Enemy Source)> _pendingSpawns = new();
     private readonly HashSet<Hostage> _exitedHostages = new();
+    private readonly Dictionary<Hostage, int> _leaders = new(); // which player each following hostage trails
     private readonly List<RangeTarget> _targets = new();
     private readonly List<GameEvent> _events = new();
     private readonly List<PlayerState> _players = new();
@@ -219,10 +221,11 @@ public sealed class GameSimulation
         var body = Player.SpawnRandom(Map, seed);
         if (_players.Count == 0)
             _players.Add(new PlayerState(0, body));
+        // Every player starts at the same spawn point; the first player owns the generated spawn body.
+        foreach (var q in _players)
+            ResetPlayer(q, q.Id == 0 ? body : new Player(body.X, body.Y));
+        _leaders.Clear();
         var p = _players[0];
-        p.Body = body;
-        p.PrevX = body.X;
-        p.PrevY = body.Y;
 
         Exit = LevelExit.Place(Map, seed, (int)p.X, (int)p.Y);
         var csar = Mode == GameMode.Csar;
@@ -234,16 +237,6 @@ public sealed class GameSimulation
             _enemies.AddRange(EnemySystem.Spawn(Map, seed, EnemyOptions, p.X, p.Y, ExtraEnemies));
         _targets.Clear();
         _nextTargetAt = Time + 1f;
-
-        p.StillTime = 0;
-        p.PingRadius = -1;
-        p.EnemyRevealUntil = Array.Empty<float>();
-        p.HostageRevealUntil = Array.Empty<float>();
-        p.SnapAimUntil = 0;
-        p.DroneActive = false;
-        p.DroneSeen.Clear();
-        p.DroneRevealUntil.Clear();
-        p.ExitRevealed = false;
 
         var range = Mode == GameMode.Range;
         var reserved = new List<(int X, int Y)> { ((int)p.X, (int)p.Y), (Exit.X, Exit.Y) };
@@ -266,20 +259,128 @@ public sealed class GameSimulation
             _fog = null;
     }
 
-    /// <summary>Advances the world by one fixed tick. Does nothing once the round has ended.</summary>
-    public void Step(float delta, PlayerInput input)
+    /// <summary>Adds another player at the level's spawn point and returns it.</summary>
+    public PlayerState AddPlayer()
+    {
+        var spawn = _players[0].Body;
+        var p = new PlayerState(_players.Count, new Player(spawn.X, spawn.Y));
+        ResetPlayer(p, p.Body);
+        _players.Add(p);
+        return p;
+    }
+
+    private static void ResetPlayer(PlayerState p, Player body)
+    {
+        p.Body = body;
+        p.PrevX = body.X;
+        p.PrevY = body.Y;
+        p.IsDead = false;
+        p.StillTime = 0;
+        p.PingRadius = -1;
+        p.EnemyRevealUntil = Array.Empty<float>();
+        p.HostageRevealUntil = Array.Empty<float>();
+        p.SnapAimUntil = 0;
+        p.DroneActive = false;
+        p.DroneSeen.Clear();
+        p.DroneRevealUntil.Clear();
+        p.ExitRevealed = false;
+    }
+
+    /// <summary>Single-player convenience: drives player 0; any other player idles.</summary>
+    public void Step(float delta, PlayerInput input) =>
+        Step(delta, new Dictionary<int, PlayerInput> { [_players[0].Id] = input });
+
+    /// <summary>Advances the world by one fixed tick using each player's input (missing players idle). Does nothing once the round has ended.</summary>
+    public void Step(float delta, IReadOnlyDictionary<int, PlayerInput> inputs)
     {
         if (Phase != RoundPhase.Playing)
             return;
         _tick++;
+        AdvanceClock(delta);
 
-        var p = _players[0];
-        p.PrevX = p.X;
-        p.PrevY = p.Y;
+        foreach (var p in _players)
+        {
+            p.PrevX = p.X;
+            p.PrevY = p.Y;
+            if (p.IsDead)
+            {
+                p.IsMoving = false;
+                continue;
+            }
+            var input = inputs.TryGetValue(p.Id, out var given)
+                ? given
+                : new PlayerInput(0, 0, p.X + MathF.Cos(p.Body.Facing), p.Y + MathF.Sin(p.Body.Facing), false, InputCommands.None);
+            StepPlayer(p, input, delta);
+            if (Phase != RoundPhase.Playing)
+                return;
+        }
+
+        if (!UpdateHostages(delta))
+            return;
+
+        if (Mode == GameMode.Firefight && _enemies.Count > 0 && _enemies.All(e => e.IsDead))
+        {
+            EndRound(true, false);
+            return;
+        }
+
+        var living = _players.Where(q => !q.IsDead).ToList();
+        var hit = new List<PlayerState>();
+        foreach (var enemy in _enemies.ToList())
+        {
+            var target = PickTarget(enemy, living);
+            var wasEngaging = enemy.State == EnemyState.Engaging;
+            enemy.Update(Map, target.X, target.Y, StealthOptions.DetectScale(target.Stealth), EnemyOptions, delta);
+            if (!wasEngaging && enemy.State == EnemyState.Engaging)
+                _events.Add(new EnemyEngaged(_enemies.IndexOf(enemy)));
+            enemy.NoticeBodies(Map, _enemies, target.X, target.Y, EnemyOptions);
+            if (enemy.HitPlayer && !hit.Contains(target))
+                hit.Add(target);
+        }
+        for (var i = 0; i < _enemies.Count; i++)
+            if (_enemies[i].FiredThisFrame)
+                _events.Add(new GuardFired(i, _enemies[i].X, _enemies[i].Y));
+        foreach (var p in living)
+            UpdateDrone(p, delta);
+        foreach (var p in hit)
+        {
+            EventLog.Write(Time, "Player killed by guard", p.X, p.Y);
+            p.IsDead = true;
+        }
+        if (_players.All(q => q.IsDead))
+        {
+            EndRound(false, false);
+            return;
+        }
+        if (living.FirstOrDefault(q => !q.IsDead) is { } first)
+            UpdateTargets(first);
+    }
+
+    /// <summary>A guard goes after the nearest player it can currently detect, otherwise the nearest living player.</summary>
+    private PlayerState PickTarget(Enemy enemy, List<PlayerState> living)
+    {
+        PlayerState? best = null, bestSeen = null;
+        var bestDist = float.MaxValue;
+        var bestSeenDist = float.MaxValue;
+        foreach (var q in living)
+        {
+            var d = Dist(q, enemy.X, enemy.Y);
+            if (d < bestDist) { best = q; bestDist = d; }
+            if (d < bestSeenDist && enemy.Detects(Map, q.X, q.Y, EnemyOptions, StealthOptions.DetectScale(q.Stealth)))
+            {
+                bestSeen = q;
+                bestSeenDist = d;
+            }
+        }
+        return bestSeen ?? best!;
+    }
+
+    private void StepPlayer(PlayerState p, PlayerInput input, float delta)
+    {
         p.Stealth = input.Stealth;
         p.IsMoving = input.IsMoving;
 
-        AdvanceClockAndPing(p, delta);
+        AdvancePing(p, delta);
         if (input.IsMoving)
         {
             var speed = p.Stealth ? StealthOptions.StealthSpeed : StealthOptions.DynamicSpeed;
@@ -308,57 +409,34 @@ public sealed class GameSimulation
             return;
 
         CollectPowerups(p);
-        _fog?.Update(p.X, p.Y, p.Body.Facing);
-
-        if (!UpdateHostages(p, delta))
-            return;
-
-        if (Mode == GameMode.Firefight && _enemies.Count > 0 && _enemies.All(e => e.IsDead))
-        {
-            EndRound(true, false);
-            return;
-        }
-
-        var scale = StealthOptions.DetectScale(p.Stealth);
-        foreach (var enemy in _enemies.ToList())
-        {
-            var wasEngaging = enemy.State == EnemyState.Engaging;
-            enemy.Update(Map, p.X, p.Y, scale, EnemyOptions, delta);
-            if (!wasEngaging && enemy.State == EnemyState.Engaging)
-                _events.Add(new EnemyEngaged(_enemies.IndexOf(enemy)));
-            enemy.NoticeBodies(Map, _enemies, p.X, p.Y, EnemyOptions);
-        }
-        for (var i = 0; i < _enemies.Count; i++)
-            if (_enemies[i].FiredThisFrame)
-                _events.Add(new GuardFired(i, _enemies[i].X, _enemies[i].Y));
-        UpdateDrone(p, delta);
-        if (_enemies.Any(e => e.HitPlayer))
-        {
-            EventLog.Write(Time, "Player killed by guard", p.X, p.Y);
-            EndRound(false, false);
-            return;
-        }
-        UpdateTargets(p);
+        if (ReferenceEquals(p, _players[0]))
+            _fog?.Update(p.X, p.Y, p.Body.Facing);
     }
 
     /// <summary>Returns false if the round ended this tick.</summary>
-    private bool UpdateHostages(PlayerState p, float delta)
+    private bool UpdateHostages(float delta)
     {
         for (var i = 0; i < _hostages.Count; i++)
         {
             var h = _hostages[i];
-            if (h.TryRescue(p.X, p.Y))
-            {
-                EventLog.Write(Time, "Hostage rescued by player", h.X, h.Y);
-                _events.Add(new HostageRescued(i));
-            }
+            if (!h.IsFollowing)
+                foreach (var p in _players)
+                {
+                    if (p.IsDead || !h.TryRescue(p.X, p.Y))
+                        continue;
+                    _leaders[h] = p.Id;
+                    EventLog.Write(Time, "Hostage rescued by player", h.X, h.Y);
+                    _events.Add(new HostageRescued(i));
+                    break;
+                }
             var wasCaptured = h.IsCaptured;
             if (h.IsFollowing)
             {
-                if (AllRescued && Exit.Contains(p.X, p.Y))
-                    h.Rush(p.X, p.Y, Exit.CentreX, Exit.CentreY, delta);
+                var leader = _players[_leaders[h]];
+                if (AllRescued && Exit.Contains(leader.X, leader.Y))
+                    h.Rush(leader.X, leader.Y, Exit.CentreX, Exit.CentreY, delta);
                 else
-                    h.Follow(p.X, p.Y, delta);
+                    h.Follow(leader.X, leader.Y, delta);
                 if (Exit.Contains(h.X, h.Y) && _exitedHostages.Add(h))
                     _events.Add(new HostageAtExit(i));
             }
@@ -397,7 +475,7 @@ public sealed class GameSimulation
         _events.Add(new RoundEnded(won, friendlyFire));
     }
 
-    private void AdvanceClockAndPing(PlayerState p, float delta)
+    private void AdvanceClock(float delta)
     {
         Time += delta;
         if (_pendingSpawns.Count > 0 && _pendingSpawns[0].At <= Time)
@@ -406,6 +484,10 @@ public sealed class GameSimulation
             _pendingSpawns.RemoveAt(0);
             _events.Add(new GuardsRespawned());
         }
+    }
+
+    private void AdvancePing(PlayerState p, float delta)
+    {
         p.StillTime = p.IsMoving ? 0 : Math.Min(ArmSeconds, p.StillTime + delta);
         if (p.PingRadius < 0)
             return;
@@ -714,7 +796,7 @@ public sealed class GameSimulation
                 .Where(i => i < p.HostageRevealUntil.Length && p.HostageRevealUntil[i] > Time)
                 .ToArray();
             return new PlayerSnapshot(
-                p.Id, p.X, p.Y, p.PrevX, p.PrevY, p.Body.Radius, p.Body.Facing, p.IsMoving, p.Stealth, false,
+                p.Id, p.X, p.Y, p.PrevX, p.PrevY, p.Body.Radius, p.Body.Facing, p.IsMoving, p.Stealth, p.IsDead,
                 Math.Clamp(p.StillTime / ArmSeconds, 0f, 1f), p.PingRadius,
                 p.Slots.ToArray(), Math.Max(0f, p.SnapAimUntil - Time),
                 snap is null ? null : new SnapTargetSnapshot(snap.X, snap.Y),
