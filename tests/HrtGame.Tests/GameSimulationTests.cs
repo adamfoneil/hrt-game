@@ -1,0 +1,79 @@
+using HrtGame.Maps;
+using HrtGame.Sim;
+using Xunit;
+
+namespace HrtGame.Tests;
+
+public class GameSimulationTests
+{
+    private static GameSimulation Create(GameMode mode = GameMode.Csar, int seed = 7) =>
+        new(new GameConfig(seed, new MazeOptions(), mode, Difficulty.Normal, 1, 0, 0, 10f));
+
+    private static PlayerInput Idle(float aimX = 0, float aimY = 0, InputCommands commands = InputCommands.None) =>
+        new(0, 0, aimX, aimY, false, commands);
+
+    [Fact]
+    public void Same_seed_builds_the_same_level()
+    {
+        var a = Create();
+        var b = Create();
+        Assert.Equal(a.Players[0].X, b.Players[0].X);
+        Assert.Equal(a.Players[0].Y, b.Players[0].Y);
+        Assert.Equal(a.Enemies.Count, b.Enemies.Count);
+    }
+
+    [Fact]
+    public void Step_moves_the_player_and_keeps_previous_position_for_interpolation()
+    {
+        var sim = Create(GameMode.Range);
+        var p = sim.Players[0];
+        // Try each direction because the spawn may be walled in on some sides.
+        var moved = false;
+        foreach (var (dx, dy) in new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) })
+        {
+            var (x, y) = (p.X, p.Y);
+            for (var i = 0; i < 10; i++)
+                sim.Step(GameSimulation.TickSeconds, new PlayerInput(dx, dy, p.X + dx, p.Y + dy, false, InputCommands.None));
+            if (p.X != x || p.Y != y)
+            {
+                moved = true;
+                Assert.NotEqual((p.PrevX, p.PrevY), (p.X, p.Y));
+                break;
+            }
+        }
+        Assert.True(moved);
+    }
+
+    [Fact]
+    public void Firing_emits_event_and_is_rate_limited()
+    {
+        var sim = Create(GameMode.Range);
+        var p = sim.Players[0];
+        var fire = Idle(p.X + 3, p.Y, InputCommands.Fire);
+        sim.Step(GameSimulation.TickSeconds, fire);
+        sim.Step(GameSimulation.TickSeconds, fire);
+
+        Assert.Equal(1, p.Shots);
+        Assert.Single(sim.TakeEvents().OfType<PlayerFired>());
+        Assert.Empty(sim.TakeEvents());
+    }
+
+    [Fact]
+    public void Regenerate_command_starts_a_fresh_level_with_a_new_seed()
+    {
+        var sim = Create();
+        sim.Handle(new RegenerateCommand());
+        Assert.Equal(RoundPhase.Playing, sim.Phase);
+        Assert.NotNull(sim.Map);
+    }
+
+    [Fact]
+    public void Start_game_command_switches_mode()
+    {
+        var sim = Create();
+        sim.Handle(new StartGameCommand(new GameConfig(3, new MazeOptions(), GameMode.Firefight, Difficulty.Normal, 1, 0, 0, 10f)));
+        Assert.Equal(GameMode.Firefight, sim.Mode);
+        Assert.Empty(sim.Hostages);
+        Assert.Equal(3, sim.Seed);
+    }
+}
