@@ -6,6 +6,7 @@
   </Configurations>
   <Folder Name="/src/">
     <Project Path="src/HrtGame/HrtGame.csproj" />
+    <Project Path="src/HrtGame.Sim/HrtGame.Sim.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="src/HrtGame.Maps/HrtGame.Maps.csproj" />

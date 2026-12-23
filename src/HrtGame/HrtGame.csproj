@@ -11,5 +11,6 @@
     <PackageReference Include="Chroma" Version="0.68.0" />
     <None Include="..\..\assets\**\*.wav" Link="assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\HrtGame.Maps\HrtGame.Maps.csproj" />
+    <ProjectReference Include="..\HrtGame.Sim\HrtGame.Sim.csproj" />
   </ItemGroup>
 </Project>

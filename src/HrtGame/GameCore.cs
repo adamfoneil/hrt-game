@@ -4,6 +4,7 @@ using Chroma.ContentManagement;
 using Chroma.Graphics;
 using Chroma.Input;
 using HrtGame.Maps;
+using HrtGame.Sim;
 using System.Drawing;
 using System.Numerics;
 using Color = Chroma.Graphics.Color;
@@ -154,6 +155,8 @@ internal class GameCore : Game
     private bool _revealEnemies;
     private bool _exitRevealed;
     private bool _stealth;
+    private InputCommands _pendingCommands;
+    private GameMode Mode => _rangeMode ? GameMode.Range : _firefightMode ? GameMode.Firefight : GameMode.Csar;
 
     private IReadOnlyList<Hostage> _hostages = Array.Empty<Hostage>();
     private readonly Random _seedSource = new();
@@ -295,11 +298,11 @@ internal class GameCore : Game
             Regenerate();
         }
         else if (e.KeyCode == KeyCode.Grave)
-            TryPing();
+            _pendingCommands |= InputCommands.Ping;
         else if (e.KeyCode == KeyCode.LeftControl)
-            UsePowerup(0);
+            _pendingCommands |= InputCommands.UsePowerupLeft;
         else if (e.KeyCode == KeyCode.RightControl)
-            UsePowerup(1);
+            _pendingCommands |= InputCommands.UsePowerupRight;
         else if (e.KeyCode == KeyCode.M)
             _menuOpen = true;
         else if (e.KeyCode == KeyCode.Escape)
@@ -331,7 +334,7 @@ internal class GameCore : Game
         }
         if (!_dialogOpen)
         {
-            Fire();
+            _pendingCommands |= InputCommands.Fire;
             return;
         }
         if (_hostageBox.Contains((int)p.X, (int)p.Y) && _lastWon)
@@ -545,20 +548,18 @@ internal class GameCore : Game
     {
         if (_menuOpen || _dialogOpen || _paused)
         {
+            _pendingCommands = InputCommands.None;
             return;
         }
 
-        _stealth = Keyboard.IsKeyDown(KeyCode.LeftShift) || Keyboard.IsKeyDown(KeyCode.RightShift);
+        var input = ReadInput();
+        _stealth = input.Stealth;
         var speed = _stealth ? _stealthOptions.StealthSpeed : _stealthOptions.DynamicSpeed;
-        float dx = 0, dy = 0;
-        if (Keyboard.IsKeyDown(KeyCode.W)) dy -= 1;
-        if (Keyboard.IsKeyDown(KeyCode.S)) dy += 1;
-        if (Keyboard.IsKeyDown(KeyCode.A)) dx -= 1;
-        if (Keyboard.IsKeyDown(KeyCode.D)) dx += 1;
+        float dx = input.MoveX, dy = input.MoveY;
 
-        UpdatePing(delta, dx != 0 || dy != 0);
-        UpdateFootsteps(dx != 0 || dy != 0);
-        if (dx != 0 || dy != 0)
+        UpdatePing(delta, input.IsMoving);
+        UpdateFootsteps(input.IsMoving);
+        if (input.IsMoving)
         {
             var len = MathF.Sqrt(dx * dx + dy * dy);
             var step = speed * delta / len;
@@ -568,12 +569,13 @@ internal class GameCore : Game
                 _player.Move(_map, dx * step / steps, dy * step / steps);
         }
 
-        var mouse = Mouse.GetPosition();
-        var cam = CameraOffset();
         if (SnapAimActive && SnapTarget() is { } snap)
             _player.AimAt(snap.X, snap.Y);
         else
-            _player.AimAt((mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize);
+            _player.AimAt(input.AimX, input.AimY);
+        ApplyCommands(input);
+        if (_dialogOpen)
+            return;
         CollectPowerups();
         _fog.Update(_player.X, _player.Y, _player.Facing);
 
@@ -646,6 +648,37 @@ internal class GameCore : Game
         UpdateTargets();
     }
 
+    /// <summary>Samples keyboard and mouse into a camera-independent input; aim is converted to world tiles here.</summary>
+    private PlayerInput ReadInput()
+    {
+        float dx = 0, dy = 0;
+        if (Keyboard.IsKeyDown(KeyCode.W)) dy -= 1;
+        if (Keyboard.IsKeyDown(KeyCode.S)) dy += 1;
+        if (Keyboard.IsKeyDown(KeyCode.A)) dx -= 1;
+        if (Keyboard.IsKeyDown(KeyCode.D)) dx += 1;
+        var mouse = Mouse.GetPosition();
+        var cam = CameraOffset();
+        var commands = _pendingCommands;
+        _pendingCommands = InputCommands.None;
+        return new PlayerInput(dx, dy, (mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize,
+            Keyboard.IsKeyDown(KeyCode.LeftShift) || Keyboard.IsKeyDown(KeyCode.RightShift), commands);
+    }
+
+    private void ApplyCommands(PlayerInput input)
+    {
+        if (input.Has(InputCommands.Ping))
+            TryPing();
+        if (input.Has(InputCommands.UsePowerupLeft))
+            UsePowerup(0);
+        if (input.Has(InputCommands.UsePowerupRight))
+            UsePowerup(1);
+        if (input.Has(InputCommands.Fire))
+            Fire(input);
+    }
+
+    private GameConfig CreateConfig() => new(
+        _nextSeed ?? _seedSource.Next(), _options, Mode, _difficulty, _round, _extraHostages, _extraGuards, _visionRadius);
+
     private void StartGame(bool range, bool firefight = false)
     {
         _rangeMode = range;
@@ -677,7 +710,7 @@ internal class GameCore : Game
         clip.Play();
     }
 
-    private void Fire()
+    private void Fire(PlayerInput input)
     {
         if (_clock < _nextFireAt)
             return;
@@ -687,9 +720,7 @@ internal class GameCore : Game
 
         var dx = MathF.Cos(_player.Facing);
         var dy = MathF.Sin(_player.Facing);
-        var cam = CameraOffset();
-        var m = Mouse.GetPosition();
-        float rx = (m.X + cam.X) / TileSize, ry = (m.Y + cam.Y) / TileSize;
+        float rx = input.AimX, ry = input.AimY;
         var spread = AimSpread(rx, ry);
         var snapped = false;
         if (SnapAimActive && SnapTarget() is { } snap)
@@ -1444,9 +1475,10 @@ internal class GameCore : Game
     }
     private void Regenerate()
     {
-        _seed = _nextSeed ?? _seedSource.Next();
+        var config = CreateConfig();
+        _seed = config.Seed;
         _nextSeed = null;
-        _map = MazeGenerator.Generate(_seed, _options);
+        _map = MazeGenerator.Generate(config.Seed, config.Maze);
         _player = Player.SpawnRandom(_map, _seed);
         _exit = LevelExit.Place(_map, _seed, (int)_player.X, (int)_player.Y);
         _hostages = _rangeMode || _firefightMode ? Array.Empty<Hostage>() : HostageSystem.Place(_map, _seed, HostageTotal, (int)_player.X, (int)_player.Y);
@@ -1474,7 +1506,7 @@ internal class GameCore : Game
             : PowerupSystem.Place(_map, _seed, PowerupKind.ExitRevealer, PowerupSystem.DefaultExitRevealerCount, reserved);
         _exitRevealed = false;
         _powerups = snapAims.Concat(drones).Concat(revealers).ToList();
-        _fog = new FogOfWar(_map, _visionRadius);
+        _fog = new FogOfWar(_map, config.VisionRadius);
         _fog.Update(_player.X, _player.Y);
     }
 }
