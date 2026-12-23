@@ -14,3 +14,4 @@ var vision = args.Length > 3 && float.TryParse(args[3], System.Globalization.Cul
 
 using var game = new GameCore(seed, options, vision);
 game.Run();
+game.Shutdown();

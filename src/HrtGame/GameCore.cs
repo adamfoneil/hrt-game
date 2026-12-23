@@ -1,4 +1,4 @@
-﻿using Chroma;
+using Chroma;
 using Chroma.Audio.Sources;
 using Chroma.ContentManagement;
 using Chroma.Graphics;
@@ -11,7 +11,7 @@ using Color = Chroma.Graphics.Color;
 
 namespace HrtGame;
 
-internal class GameCore : Game
+internal partial class GameCore : Game
 {
     private const int TileSize = 24;
     private const float PlayerSpeed = 6f; // tiles per second
@@ -20,6 +20,8 @@ internal class GameCore : Game
     private static readonly Color WallColor = new(70, 76, 90);
     private static readonly Color MemoryLineColor = new(96, 106, 130);
     private static readonly Color PlayerColor = new(52, 120, 220);
+    private static readonly Color OtherPlayerColor = new(60, 200, 190);
+    private static readonly Color DeadColor = new(90, 90, 90);
     private static readonly Color FacingColor = new(220, 40, 40);
 
     private const int HostageCount = HostageSystem.DefaultHostageCount;
@@ -93,7 +95,14 @@ internal class GameCore : Game
     private bool _revealEnemies;
     private InputCommands _pendingCommands;
 
-    private readonly GameSimulation _sim;
+    // Either a local simulation stepped directly (single-player) or a client of a host (hosting or joining a game).
+    private readonly GameSimulation? _sim;
+    private GameClient? _client;
+    private Action<float>? _pump;
+    private int _myId;
+    private IReadOnlyList<GameEvent> _events = Array.Empty<GameEvent>();
+    private int _lastTick = -1;
+    private float _sinceSnapshot;
     private float _accumulator;
     private const int MaxStepsPerFrame = 5;
 
@@ -104,7 +113,7 @@ internal class GameCore : Game
     private EnemyOptions _enemyOptions = null!;
     private readonly PlayerStealthOptions _stealthOptions = new();
     private LevelSnapshot _level => _snap.Level;
-    private PlayerSnapshot _ps => _snap.Players[0];
+    private PlayerSnapshot _ps => _snap.Players[Math.Min(_myId, _snap.Players.Count - 1)];
     private LevelExit _exit => _level.Exit;
     private IReadOnlyList<HostageSnapshot> _hostages => _snap.Hostages;
     private IReadOnlyList<EnemySnapshot> _enemies => _snap.Enemies;
@@ -216,6 +225,27 @@ internal class GameCore : Game
 
     protected override void KeyPressed(KeyEventArgs e)
     {
+        if (_snap is null)
+        {
+            if (e.KeyCode == KeyCode.Escape)
+            {
+                if (_connecting)
+                    CancelJoin("Cancelled.");
+                else
+                    Quit();
+            }
+            return;
+        }
+
+        if (_screen != Screen.None)
+        {
+            HandleLobbyKey(e);
+            return;
+        }
+
+        if (HandleHostKey(e))
+            return;
+
         if (_paused)
         {
             if (e.KeyCode == KeyCode.Escape)
@@ -268,7 +298,7 @@ internal class GameCore : Game
             _showHostages = !_showHostages;
         else if (e.KeyCode == KeyCode.F3)
         {
-            _sim.Handle(new SetDifficultyCommand((Difficulty)(((int)_level.Difficulty + 1) % 3)));
+            Send(new SetDifficultyCommand((Difficulty)(((int)_level.Difficulty + 1) % 3)));
             Regenerate();
         }
         else if (e.KeyCode == KeyCode.Grave)
@@ -285,9 +315,16 @@ internal class GameCore : Game
 
     protected override void MousePressed(MouseButtonEventArgs e)
     {
+        if (_snap is null)
+            return;
         if (e.Button != MouseButton.Left)
             return;
         var p = e.Position;
+        if (_screen != Screen.None)
+        {
+            HandleLobbyClick(new Point((int)p.X, (int)p.Y));
+            return;
+        }
         if (_paused)
         {
             if (_resumeBox.Contains((int)p.X, (int)p.Y))
@@ -322,18 +359,33 @@ internal class GameCore : Game
     /// <summary>Takes the latest snapshot and rebuilds the local map when the host has generated a new level.</summary>
     private void Sync()
     {
-        _snap = _sim.GetSnapshot();
+        var latest = _client is null ? _sim!.GetSnapshot() : _client.Latest;
+        if (latest is null)
+            return;
+        _snap = latest;
+        if (_client?.PlayerId is { } id)
+            _myId = id;
         _enemyOptions = EnemyOptions.For(_level.Difficulty);
         if (_level.Generation != _mapGeneration)
         {
             _mapGeneration = _level.Generation;
             _map = MazeGenerator.Generate(_level.Seed, _level.Maze);
+            _fog = new FogOfWar(_map, _level.VisionRadius);
+            _fog.Update(_ps.X, _ps.Y);
+            _guardAlertUntil = 0;
+            _tracerEnd = null;
+            _alpha = 1f;
+            // Somebody else may have started the next round or a new game.
+            if (_client is not null)
+                _dialogOpen = false;
         }
     }
 
     private void ResetView()
     {
         Sync();
+        if (_snap is null)
+            return;
         _fog = new FogOfWar(_map, _visionRadius);
         _fog.Update(_ps.X, _ps.Y);
         _guardAlertUntil = 0;
@@ -343,10 +395,18 @@ internal class GameCore : Game
         _pendingCommands = InputCommands.None;
     }
 
+    private void Send(GameCommand command)
+    {
+        if (_client is not null)
+            _client.SendCommand(command);
+        else
+            _sim!.Handle(command);
+    }
+
     private void StartGame(bool range, bool firefight = false)
     {
         var mode = range ? GameMode.Range : firefight ? GameMode.Firefight : GameMode.Csar;
-        _sim.Handle(new StartGameCommand(new GameConfig(Random.Shared.Next(), _options, mode, _level.Difficulty, 1, 0, 0, _visionRadius)));
+        Send(new StartGameCommand(new GameConfig(Random.Shared.Next(), _options, mode, _level.Difficulty, 1, 0, 0, _visionRadius)));
         _menuOpen = false;
         _dialogOpen = false;
         ResetView();
@@ -354,19 +414,25 @@ internal class GameCore : Game
 
     private void Regenerate()
     {
-        _sim.Handle(new RegenerateCommand());
+        Send(new RegenerateCommand());
         ResetView();
     }
 
     private void StartNextRound()
     {
-        _sim.Handle(new StartNextRoundCommand(_addHostage, _addGuard));
+        Send(new StartNextRoundCommand(_addHostage, _addGuard));
         _dialogOpen = false;
         ResetView();
     }
 
     protected override void Update(float delta)
     {
+        if (_client is not null)
+        {
+            UpdateClient(delta);
+            return;
+        }
+
         if (_menuOpen || _dialogOpen || _paused)
         {
             _pendingCommands = InputCommands.None;
@@ -384,7 +450,7 @@ internal class GameCore : Game
             }
 
             var input = ReadInput();
-            _sim.Step(GameSimulation.TickSeconds, steps == 0 ? input : input with { Commands = InputCommands.None });
+            _sim!.Step(GameSimulation.TickSeconds, steps == 0 ? input : input with { Commands = InputCommands.None });
             if (steps == 0)
                 _pendingCommands = InputCommands.None;
             _accumulator -= GameSimulation.TickSeconds;
@@ -393,6 +459,7 @@ internal class GameCore : Game
                 break;
         }
         Sync();
+        _events = _snap.Events;
         _fog.Update(_ps.X, _ps.Y, _ps.Facing);
         _alpha = Math.Clamp(_accumulator / GameSimulation.TickSeconds, 0f, 1f);
 
@@ -400,10 +467,38 @@ internal class GameCore : Game
         HandleEvents();
     }
 
+    private void UpdateClient(float delta)
+    {
+        // Input goes out every frame (idle while a menu is up) and the host or network is always serviced.
+        var idle = _menuOpen || _dialogOpen || _paused || _snap is null || _ps.IsDead;
+        _client!.SendInput(idle ? default : ReadInput());
+        _pendingCommands = InputCommands.None;
+        _pump!(delta);
+
+        Sync();
+        UpdateConnecting(delta);
+        if (_client is null || _snap is null)
+            return;
+        _events = _client.TakeEvents();
+
+        if (_snap.Tick != _lastTick)
+        {
+            _lastTick = _snap.Tick;
+            _sinceSnapshot = 0;
+        }
+        else
+            _sinceSnapshot += delta;
+        _alpha = Math.Clamp(_sinceSnapshot / GameSimulation.TickSeconds, 0f, 1f);
+
+        _fog.Update(_ps.X, _ps.Y, _ps.Facing);
+        UpdateFootsteps(_ps.IsMoving);
+        HandleEvents();
+    }
+
     private void HandleEvents()
     {
         var guardHeard = false;
-        foreach (var ev in _snap.Events)
+        foreach (var ev in _events)
         {
             switch (ev)
             {
@@ -501,6 +596,11 @@ internal class GameCore : Game
     protected override void Draw(RenderContext context)
     {
         context.Clear(0, 0, 0, 255);
+        if (_snap is null)
+        {
+            DrawConnecting(context);
+            return;
+        }
 
         var cam = CameraOffset();
         var vw = Window.Size.Width;
@@ -543,8 +643,20 @@ internal class GameCore : Game
         var py = ViewY * TileSize - cam.Y;
         var radius = _ps.Radius * TileSize;
         var dir = new Vector2(MathF.Cos(_ps.Facing), MathF.Sin(_ps.Facing));
-        context.Circle(ShapeMode.Fill, px, py, radius, PlayerColor);
+        context.Circle(ShapeMode.Fill, px, py, radius, _ps.IsDead ? DeadColor : PlayerColor);
         context.Circle(ShapeMode.Fill, px + dir.X * radius * 0.65f, py + dir.Y * radius * 0.65f, radius * 0.3f, FacingColor);
+
+        foreach (var other in _snap.Players)
+        {
+            if (other.Id == _ps.Id)
+                continue;
+            var ox = (other.PrevX + (other.X - other.PrevX) * _alpha) * TileSize - cam.X;
+            var oy = (other.PrevY + (other.Y - other.PrevY) * _alpha) * TileSize - cam.Y;
+            var or = other.Radius * TileSize;
+            var odir = new Vector2(MathF.Cos(other.Facing), MathF.Sin(other.Facing));
+            context.Circle(ShapeMode.Fill, ox, oy, or, other.IsDead ? DeadColor : OtherPlayerColor);
+            context.Circle(ShapeMode.Fill, ox + odir.X * or * 0.65f, oy + odir.Y * or * 0.65f, or * 0.3f, FacingColor);
+        }
 
         if (_pingRadius >= 0)
             DrawRing(context, px, py, _pingRadius * TileSize, PingColor);
@@ -580,10 +692,13 @@ internal class GameCore : Game
         DrawCounters(context, vh);
         if (_dialogOpen)
             DrawRoundDialog(context, vw, vh);
-        if (_menuOpen)
+        if (_screen != Screen.None)
+            DrawLobby(context, vw, vh);
+        else if (_menuOpen)
             DrawStartMenu(context, vw, vh);
         if (_paused)
             DrawPauseMenu(context, vw, vh);
+        DrawHostInfo(context);
         DrawReticle(context);
 
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still {ArmSeconds:0}s), mouse aim, Space/R new map, Esc pause)";
