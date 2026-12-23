@@ -113,7 +113,7 @@ internal partial class GameCore : Game
     private EnemyOptions _enemyOptions = null!;
     private readonly PlayerStealthOptions _stealthOptions = new();
     private LevelSnapshot _level => _snap.Level;
-    private PlayerSnapshot _ps => _snap.Players[Math.Min(_myId, _snap.Players.Count - 1)];
+    private PlayerSnapshot _ps => _snap.Players.FirstOrDefault(p => p.Id == _myId) ?? _snap.Players[0];
     private LevelExit _exit => _level.Exit;
     private IReadOnlyList<HostageSnapshot> _hostages => _snap.Hostages;
     private IReadOnlyList<EnemySnapshot> _enemies => _snap.Enemies;
@@ -533,6 +533,12 @@ internal partial class GameCore : Game
                 case PingFired:
                     PlayShot(_pingSound);
                     break;
+                case PlayerJoined j:
+                    ShowNotice($"Player {j.PlayerId + 1} joined");
+                    break;
+                case PlayerLeft l:
+                    ShowNotice($"Player {l.PlayerId + 1} left");
+                    break;
                 case GuardsRespawned:
                     _guardAlertUntil = _clock + 3f;
                     break;
@@ -699,6 +705,7 @@ internal partial class GameCore : Game
         if (_paused)
             DrawPauseMenu(context, vw, vh);
         DrawHostInfo(context);
+        DrawNotice(context);
         DrawReticle(context);
 
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still {ArmSeconds:0}s), mouse aim, Space/R new map, Esc pause)";

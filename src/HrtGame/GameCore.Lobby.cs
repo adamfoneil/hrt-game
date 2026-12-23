@@ -27,6 +27,21 @@ internal partial class GameCore
     private volatile bool _codesReady;
     private Rectangle _singleBox, _hostBox, _joinBox, _connectBox, _backBox;
 
+    private string? _notice;
+    private float _noticeUntil;
+
+    private void ShowNotice(string text)
+    {
+        _notice = text;
+        _noticeUntil = _clock + 4f;
+    }
+
+    private void DrawNotice(RenderContext context)
+    {
+        if (_notice is not null && _clock < _noticeUntil)
+            context.DrawString(_notice, 10, 76, Color.Orange);
+    }
+
     private bool IsHosting => _server is not null;
 
     /// <summary>Stops any network activity. Call after the game window closes.</summary>

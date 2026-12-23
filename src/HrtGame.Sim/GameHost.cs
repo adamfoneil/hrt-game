@@ -35,7 +35,7 @@ public sealed class GameHost
         return player.Id;
     }
 
-    /// <summary>Stops sending to a client. Its player stays in the world, idle.</summary>
+    /// <summary>Stops sending to a client and removes its player from the world (unless it is the last one, which stays idle).</summary>
     public void Disconnect(int playerId)
     {
         var c = _connections.FirstOrDefault(c => c.PlayerId == playerId);
@@ -44,6 +44,7 @@ public sealed class GameHost
         c.Open = false;
         c.Input = default;
         c.PendingCommands = InputCommands.None;
+        _sim.RemovePlayer(playerId);
     }
 
     public void Receive(int playerId, ReadOnlySpan<byte> data)

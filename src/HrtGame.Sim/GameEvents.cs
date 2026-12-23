@@ -15,6 +15,8 @@ namespace HrtGame.Sim;
 [JsonDerivedType(typeof(DroneDestroyed), nameof(DroneDestroyed))]
 [JsonDerivedType(typeof(GuardsRespawned), nameof(GuardsRespawned))]
 [JsonDerivedType(typeof(RoundEnded), nameof(RoundEnded))]
+[JsonDerivedType(typeof(PlayerJoined), nameof(PlayerJoined))]
+[JsonDerivedType(typeof(PlayerLeft), nameof(PlayerLeft))]
 public abstract record GameEvent;
 
 public sealed record PlayerFired(int PlayerId, float FromX, float FromY, float ToX, float ToY) : GameEvent;
@@ -38,6 +40,10 @@ public sealed record DroneDestroyed(int PlayerId, float X, float Y) : GameEvent;
 public sealed record GuardsRespawned : GameEvent;
 
 public sealed record RoundEnded(bool Won, bool FriendlyFire) : GameEvent;
+
+public sealed record PlayerJoined(int PlayerId) : GameEvent;
+
+public sealed record PlayerLeft(int PlayerId) : GameEvent;
 
 /// <summary>Commands a client sends to the host besides per-frame input.</summary>
 [JsonDerivedType(typeof(StartGameCommand), nameof(StartGameCommand))]

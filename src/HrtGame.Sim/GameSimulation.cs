@@ -1,4 +1,4 @@
-﻿using HrtGame.Maps;
+using HrtGame.Maps;
 
 namespace HrtGame.Sim;
 
@@ -95,6 +95,7 @@ public sealed class GameSimulation
     private readonly List<RangeTarget> _targets = new();
     private readonly List<GameEvent> _events = new();
     private readonly List<PlayerState> _players = new();
+    private int _nextPlayerId;
     private MazeOptions _maze = null!;
     private float _visionRadius;
     private FogOfWar? _fog; // server-side visibility, used only to place range-mode targets
@@ -220,10 +221,10 @@ public sealed class GameSimulation
         Map = MazeGenerator.Generate(seed, _maze);
         var body = Player.SpawnRandom(Map, seed);
         if (_players.Count == 0)
-            _players.Add(new PlayerState(0, body));
+            _players.Add(new PlayerState(_nextPlayerId++, body));
         // Every player starts at the same spawn point; the first player owns the generated spawn body.
         foreach (var q in _players)
-            ResetPlayer(q, q.Id == 0 ? body : new Player(body.X, body.Y));
+            ResetPlayer(q, ReferenceEquals(q, _players[0]) ? body : new Player(body.X, body.Y));
         _leaders.Clear();
         var p = _players[0];
 
@@ -263,10 +264,27 @@ public sealed class GameSimulation
     public PlayerState AddPlayer()
     {
         var spawn = _players[0].Body;
-        var p = new PlayerState(_players.Count, new Player(spawn.X, spawn.Y));
+        var p = new PlayerState(_nextPlayerId++, new Player(spawn.X, spawn.Y));
         ResetPlayer(p, p.Body);
         _players.Add(p);
+        _events.Add(new PlayerJoined(p.Id));
         return p;
+    }
+
+    /// <summary>Takes a player out of the world. Hostages following them switch to another player. The last remaining player is never removed (the world always needs an anchor), so that call returns false.</summary>
+    public bool RemovePlayer(int id)
+    {
+        var p = _players.FirstOrDefault(q => q.Id == id);
+        if (p is null || _players.Count <= 1)
+            return false;
+        _players.Remove(p);
+        var heir = _players.FirstOrDefault(q => !q.IsDead) ?? _players[0];
+        foreach (var h in _leaders.Where(l => l.Value == id).Select(l => l.Key).ToList())
+            _leaders[h] = heir.Id;
+        _events.Add(new PlayerLeft(id));
+        if (Phase == RoundPhase.Playing && _players.All(q => q.IsDead))
+            EndRound(false, false);
+        return true;
     }
 
     private static void ResetPlayer(PlayerState p, Player body)
@@ -432,7 +450,7 @@ public sealed class GameSimulation
             var wasCaptured = h.IsCaptured;
             if (h.IsFollowing)
             {
-                var leader = _players[_leaders[h]];
+                var leader = _players.First(q => q.Id == _leaders[h]);
                 if (AllRescued && Exit.Contains(leader.X, leader.Y))
                     h.Rush(leader.X, leader.Y, Exit.CentreX, Exit.CentreY, delta);
                 else

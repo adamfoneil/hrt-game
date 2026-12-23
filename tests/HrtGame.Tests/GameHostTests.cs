@@ -32,6 +32,20 @@ public class GameHostTests
     }
 
     [Fact]
+    public void Disconnecting_removes_the_player_and_announces_it()
+    {
+        var (host, a, b) = Setup();
+        host.Update(GameSimulation.TickSeconds * 2);
+        host.Disconnect(a.PlayerId!.Value);
+        host.Update(GameSimulation.TickSeconds * 2);
+
+        var players = b.Latest!.Players;
+        Assert.Single(players);
+        Assert.Equal(b.PlayerId, players[0].Id);
+        Assert.Contains(b.TakeEvents(), e => e is PlayerLeft { PlayerId: 0 });
+    }
+
+    [Fact]
     public void Input_over_the_wire_moves_only_that_players_body()
     {
         var (host, a, b) = Setup();
