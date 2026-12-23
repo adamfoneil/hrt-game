@@ -1,8 +1,20 @@
+using System.Text.Json.Serialization;
 using HrtGame.Maps;
 
 namespace HrtGame.Sim;
 
 /// <summary>One-off happenings the client turns into sound or effects (the inline PlayShot calls in the old GameCore).</summary>
+[JsonDerivedType(typeof(PlayerFired), nameof(PlayerFired))]
+[JsonDerivedType(typeof(GuardFired), nameof(GuardFired))]
+[JsonDerivedType(typeof(EnemyEngaged), nameof(EnemyEngaged))]
+[JsonDerivedType(typeof(HostageRescued), nameof(HostageRescued))]
+[JsonDerivedType(typeof(HostageCaptured), nameof(HostageCaptured))]
+[JsonDerivedType(typeof(HostageAtExit), nameof(HostageAtExit))]
+[JsonDerivedType(typeof(PowerupCollected), nameof(PowerupCollected))]
+[JsonDerivedType(typeof(PingFired), nameof(PingFired))]
+[JsonDerivedType(typeof(DroneDestroyed), nameof(DroneDestroyed))]
+[JsonDerivedType(typeof(GuardsRespawned), nameof(GuardsRespawned))]
+[JsonDerivedType(typeof(RoundEnded), nameof(RoundEnded))]
 public abstract record GameEvent;
 
 public sealed record PlayerFired(int PlayerId, float FromX, float FromY, float ToX, float ToY) : GameEvent;
@@ -28,6 +40,10 @@ public sealed record GuardsRespawned : GameEvent;
 public sealed record RoundEnded(bool Won, bool FriendlyFire) : GameEvent;
 
 /// <summary>Commands a client sends to the host besides per-frame input.</summary>
+[JsonDerivedType(typeof(StartGameCommand), nameof(StartGameCommand))]
+[JsonDerivedType(typeof(StartNextRoundCommand), nameof(StartNextRoundCommand))]
+[JsonDerivedType(typeof(RegenerateCommand), nameof(RegenerateCommand))]
+[JsonDerivedType(typeof(SetDifficultyCommand), nameof(SetDifficultyCommand))]
 public abstract record GameCommand;
 
 public sealed record StartGameCommand(GameConfig Config) : GameCommand;
