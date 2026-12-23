@@ -13,4 +13,8 @@
     <ProjectReference Include="..\..\src\HrtGame.Maps\HrtGame.Maps.csproj" />
     <ProjectReference Include="..\..\src\HrtGame.Sim\HrtGame.Sim.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\HrtGame.Net\HrtGame.Net.csproj" />
+  </ItemGroup>
 </Project>
