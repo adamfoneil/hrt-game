@@ -126,7 +126,7 @@ internal partial class GameCore : Game
     private bool _rangeMode => _level.Mode == GameMode.Range;
     private bool _firefightMode => _level.Mode == GameMode.Firefight;
     private bool HasCapturedHostage => _hostages.Any(h => h.IsCaptured);
-    private bool SnapAimActive => _ps.SnapTarget is not null;
+    private bool SnapAimActive => _ps.SnapAimRemaining > 0f;
     private float ArmSeconds => _level.ArmSeconds;
     private int HostageTotal => _level.HostageTotal;
     private int FirefightGuards => _level.FirefightGuards;
