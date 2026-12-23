@@ -55,6 +55,7 @@ public sealed record PlayerSnapshot(
     bool IsMoving,
     bool Stealth,
     bool IsDead,
+    uint InputSeq,
     float PingCharge,
     float PingRadius,
     IReadOnlyList<PowerupKind?> Slots,

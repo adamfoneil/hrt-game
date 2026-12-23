@@ -173,6 +173,7 @@ internal partial class GameCore
         _netClient = new NetClient(endpoint.Address.ToString(), endpoint.Port);
         _client = _netClient.Client;
         _pump = _ => _netClient.Poll();
+        _predictor = new MovementPredictor(_stealthOptions);
         ResetForClientMode();
         _connecting = true;
         _connectingFor = 0;
@@ -186,6 +187,7 @@ internal partial class GameCore
         _netClient = null;
         _client = null;
         _pump = null;
+        _predictor = null;
         _connecting = false;
         _mapGeneration = -1;
         Sync();

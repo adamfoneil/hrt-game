@@ -32,6 +32,23 @@ public class GameHostTests
     }
 
     [Fact]
+    public void Sequenced_inputs_are_applied_one_per_tick_and_acknowledged()
+    {
+        var (host, a, _) = Setup();
+        host.Update(GameSimulation.TickSeconds);
+        var start = a.Latest!.Players[0].X;
+        var move = new PlayerInput(1, 0, start + 1, a.Latest.Players[0].Y, false, InputCommands.None);
+        for (uint seq = 1; seq <= 5; seq++)
+            a.SendInput(move, seq);
+
+        host.Update(GameSimulation.TickSeconds * 2);
+        Assert.Equal(2u, a.Latest!.Players[0].InputSeq);
+
+        host.Update(GameSimulation.TickSeconds * 3);
+        Assert.Equal(5u, a.Latest!.Players[0].InputSeq);
+    }
+
+    [Fact]
     public void Disconnecting_removes_the_player_and_announces_it()
     {
         var (host, a, b) = Setup();

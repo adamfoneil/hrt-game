@@ -145,8 +145,13 @@ internal partial class GameCore : Game
 
     // Player position blended between the last two simulation ticks so motion is smooth at any frame rate.
     private float _alpha = 1f;
-    private float ViewX => _ps.PrevX + (_ps.X - _ps.PrevX) * _alpha;
-    private float ViewY => _ps.PrevY + (_ps.Y - _ps.PrevY) * _alpha;
+    private float ViewX => _predictor is { Active: true } ? _predictor.View(_predictAlpha).X : _ps.PrevX + (_ps.X - _ps.PrevX) * _alpha;
+    private float ViewY => _predictor is { Active: true } ? _predictor.View(_predictAlpha).Y : _ps.PrevY + (_ps.Y - _ps.PrevY) * _alpha;
+
+    // Joining clients move their own player immediately and let the host's snapshots correct it.
+    private MovementPredictor? _predictor;
+    private float _inputAccumulator;
+    private float _predictAlpha;
     private FogOfWar _fog = null!; // client-side visibility and explored memory, drawn from the player's position
     private readonly float _visionRadius;
     private readonly MazeOptions _options;
@@ -372,6 +377,7 @@ internal partial class GameCore : Game
             _map = MazeGenerator.Generate(_level.Seed, _level.Maze);
             _fog = new FogOfWar(_map, _level.VisionRadius);
             _fog.Update(_ps.X, _ps.Y);
+            _predictor?.Reset(_map, _ps.X, _ps.Y);
             _guardAlertUntil = 0;
             _tracerEnd = null;
             _alpha = 1f;
@@ -471,8 +477,24 @@ internal partial class GameCore : Game
     {
         // Input goes out every frame (idle while a menu is up) and the host or network is always serviced.
         var idle = _menuOpen || _dialogOpen || _paused || _snap is null || _ps.IsDead;
-        _client!.SendInput(idle ? default : ReadInput());
-        _pendingCommands = InputCommands.None;
+        if (_predictor is { Active: true } predictor)
+        {
+            // Fixed-rate sequenced inputs, so the host can tell the client exactly which ones it has applied.
+            _inputAccumulator = Math.Min(_inputAccumulator + delta, 0.1f);
+            while (_inputAccumulator >= GameSimulation.TickSeconds)
+            {
+                var input = idle ? default : ReadInput();
+                _client!.SendInput(input, predictor.Record(input));
+                _pendingCommands = InputCommands.None;
+                _inputAccumulator -= GameSimulation.TickSeconds;
+            }
+            _predictAlpha = _inputAccumulator / GameSimulation.TickSeconds;
+        }
+        else
+        {
+            _client!.SendInput(idle ? default : ReadInput());
+            _pendingCommands = InputCommands.None;
+        }
         _pump!(delta);
 
         Sync();
@@ -485,12 +507,15 @@ internal partial class GameCore : Game
         {
             _lastTick = _snap.Tick;
             _sinceSnapshot = 0;
+            if (_predictor is { Active: true })
+                _predictor.Reconcile(_ps.X, _ps.Y, _ps.InputSeq);
         }
         else
             _sinceSnapshot += delta;
+        _predictor?.Decay(delta);
         _alpha = Math.Clamp(_sinceSnapshot / GameSimulation.TickSeconds, 0f, 1f);
 
-        _fog.Update(_ps.X, _ps.Y, _ps.Facing);
+        _fog.Update(ViewX, ViewY, _ps.Facing);
         UpdateFootsteps(_ps.IsMoving);
         HandleEvents();
     }

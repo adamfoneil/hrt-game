@@ -8,7 +8,8 @@ namespace HrtGame.Sim;
 [JsonDerivedType(typeof(CommandMessage), nameof(CommandMessage))]
 public abstract record ClientMessage;
 
-public sealed record InputMessage(PlayerInput Input) : ClientMessage;
+/// <summary>Seq 0 means unsequenced (latest input wins). A positive Seq is queued and consumed one per host tick, then echoed back in the snapshot so the client can reconcile its prediction.</summary>
+public sealed record InputMessage(PlayerInput Input, uint Seq = 0) : ClientMessage;
 
 public sealed record CommandMessage(GameCommand Command) : ClientMessage;
 

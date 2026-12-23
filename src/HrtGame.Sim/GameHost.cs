@@ -11,6 +11,8 @@ public sealed class GameHost
         public required int PlayerId { get; init; }
         public required Action<byte[]> Send { get; init; }
         public PlayerInput Input { get; set; }
+        public Queue<(PlayerInput Input, uint Seq)> Queue { get; } = new();
+        public uint AckSeq { get; set; }
         public InputCommands PendingCommands { get; set; }
         public bool Open { get; set; } = true;
         public bool Welcomed { get; set; }
@@ -19,6 +21,8 @@ public sealed class GameHost
     private readonly GameSimulation _sim;
     private readonly List<Connection> _connections = new();
     private readonly Dictionary<int, PlayerInput> _inputs = new();
+    private const int MaxQueuedInputs = 12;
+
     private float _accumulator;
     private bool _firstClaimed;
 
@@ -44,6 +48,7 @@ public sealed class GameHost
         c.Open = false;
         c.Input = default;
         c.PendingCommands = InputCommands.None;
+        c.Queue.Clear();
         _sim.RemovePlayer(playerId);
     }
 
@@ -57,7 +62,16 @@ public sealed class GameHost
             case InputMessage m:
                 // One-shot commands must survive until the next tick even if a later input overwrites this one.
                 c.PendingCommands |= m.Input.Commands;
-                c.Input = m.Input with { Commands = InputCommands.None };
+                var plain = m.Input with { Commands = InputCommands.None };
+                if (m.Seq == 0)
+                    c.Input = plain;
+                else
+                {
+                    c.Queue.Enqueue((plain, m.Seq));
+                    // A client that runs ahead for long loses its oldest inputs rather than lagging further behind.
+                    while (c.Queue.Count > MaxQueuedInputs)
+                        c.Queue.Dequeue();
+                }
                 break;
             case CommandMessage m:
                 _sim.Handle(m.Command);
@@ -81,6 +95,12 @@ public sealed class GameHost
         _inputs.Clear();
         foreach (var c in _connections.Where(c => c.Open))
         {
+            // With no fresh input the previous one repeats, so a late packet never freezes the player.
+            if (c.Queue.Count > 0)
+            {
+                (c.Input, c.AckSeq) = c.Queue.Dequeue();
+                _sim.SetInputSeq(c.PlayerId, c.AckSeq);
+            }
             _inputs[c.PlayerId] = c.Input with { Commands = c.PendingCommands };
             c.PendingCommands = InputCommands.None;
         }
@@ -133,7 +153,7 @@ public sealed class GameClient
         }
     }
 
-    public void SendInput(PlayerInput input) => _send(Wire.Encode(new InputMessage(input)));
+    public void SendInput(PlayerInput input, uint seq = 0) => _send(Wire.Encode(new InputMessage(input, seq)));
 
     public void SendCommand(GameCommand command) => _send(Wire.Encode(new CommandMessage(command)));
 }

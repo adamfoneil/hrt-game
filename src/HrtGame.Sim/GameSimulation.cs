@@ -31,6 +31,9 @@ public sealed class PlayerState
     public bool IsDead { get; internal set; }
     public bool IsMoving { get; internal set; }
 
+    /// <summary>Last sequenced client input applied to this player, echoed in snapshots for client-side prediction.</summary>
+    public uint InputSeq { get; internal set; }
+
     public float StillTime { get; internal set; }
     public float PingRadius { get; internal set; } = -1;
     public float[] EnemyRevealUntil { get; internal set; } = Array.Empty<float>();
@@ -287,6 +290,12 @@ public sealed class GameSimulation
         return true;
     }
 
+    internal void SetInputSeq(int playerId, uint seq)
+    {
+        if (_players.FirstOrDefault(p => p.Id == playerId) is { } p)
+            p.InputSeq = seq;
+    }
+
     private static void ResetPlayer(PlayerState p, Player body)
     {
         p.Body = body;
@@ -399,16 +408,7 @@ public sealed class GameSimulation
         p.IsMoving = input.IsMoving;
 
         AdvancePing(p, delta);
-        if (input.IsMoving)
-        {
-            var speed = p.Stealth ? StealthOptions.StealthSpeed : StealthOptions.DynamicSpeed;
-            var len = MathF.Sqrt(input.MoveX * input.MoveX + input.MoveY * input.MoveY);
-            var step = speed * delta / len;
-            // Split large steps so a slow tick cannot tunnel through a wall.
-            var steps = Math.Max(1, (int)MathF.Ceiling(step / 0.25f));
-            for (var i = 0; i < steps; i++)
-                p.Body.Move(Map, input.MoveX * step / steps, input.MoveY * step / steps);
-        }
+        PlayerMovement.Apply(p.Body, Map, StealthOptions, input.MoveX, input.MoveY, p.Stealth, delta);
 
         if (SnapAimActive(p) && SnapTarget(p) is { } snap)
             p.Body.AimAt(snap.X, snap.Y);
@@ -814,7 +814,7 @@ public sealed class GameSimulation
                 .Where(i => i < p.HostageRevealUntil.Length && p.HostageRevealUntil[i] > Time)
                 .ToArray();
             return new PlayerSnapshot(
-                p.Id, p.X, p.Y, p.PrevX, p.PrevY, p.Body.Radius, p.Body.Facing, p.IsMoving, p.Stealth, p.IsDead,
+                p.Id, p.X, p.Y, p.PrevX, p.PrevY, p.Body.Radius, p.Body.Facing, p.IsMoving, p.Stealth, p.IsDead, p.InputSeq,
                 Math.Clamp(p.StillTime / ArmSeconds, 0f, 1f), p.PingRadius,
                 p.Slots.ToArray(), Math.Max(0f, p.SnapAimUntil - Time),
                 snap is null ? null : new SnapTargetSnapshot(snap.X, snap.Y),
