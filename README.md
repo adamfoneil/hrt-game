@@ -7,7 +7,9 @@ Quick demo:
 ![screenshot1](assets/screenshot1.png)
 
 ## Getting started
-Install with the Windows installer (`HrtGame-Setup-<version>.exe`) and launch **HRT** from the Start menu. The game opens in borderless fullscreen with a mode menu. Developers: see [tech-readme.md](tech-readme.md) for building and running from source.
+Check in [Releases](/releases). Install Windows installer (`HrtGame-Setup-<version>.exe`) or Mac and launch **HRT** from the Start menu. The game opens in borderless fullscreen with a mode menu.
+
+Developers: see [tech-readme.md](tech-readme.md) for building and running from source.
 
 ## Game modes
 Pick a mode from the start menu (press `1`, `2` or `3`, or click). Press `M` during play to return to the menu.
