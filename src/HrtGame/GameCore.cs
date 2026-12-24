@@ -27,6 +27,9 @@ internal partial class GameCore : Game
     private const int HostageCount = HostageSystem.DefaultHostageCount;
     private const float ProximityRadius = HostageSystem.DefaultProximityRadius;
     private const float CompassRadius = 40f;
+    private const float CompassShakeSeconds = 0.15f;
+    private const float CompassShakePixels = 6f;
+    private float _compassShakeUntil;
     private const int HudHeight = 130;
 
     private static readonly Color HostageColor = new(30, 200, 70);
@@ -533,6 +536,7 @@ internal partial class GameCore : Game
                     PlayShot(_playerShot);
                     _tracerEnd = new Vector2(f.ToX, f.ToY);
                     _tracerUntil = _clock + 0.06f;
+                    _compassShakeUntil = _clock + CompassShakeSeconds;
                     break;
                 case GuardFired g:
                     var dx = g.X - _ps.X;
@@ -787,6 +791,15 @@ internal partial class GameCore : Game
         else if (state.Direction is { } d)
             litDirections.Add(d);
         float cx = vw / 2f, cy = vh - HudHeight + 28 + CompassRadius + 6;
+        var shakeLeft = _compassShakeUntil - _clock;
+        var blur = 0f;
+        if (shakeLeft > 0)
+        {
+            // Recoil: kick down instantly, then ease back to rest.
+            var t = shakeLeft / CompassShakeSeconds;
+            cy += CompassShakePixels * t * t;
+            blur = t;
+        }
 
         context.Circle(ShapeMode.Fill, cx, cy, CompassRadius + 6, HudBackColor);
 
@@ -804,7 +817,12 @@ internal partial class GameCore : Game
             {
                 // Spans 70 degrees of each 90 degree quadrant, leaving a gap between arcs.
                 var a = centre + (i / (dots - 1f) - 0.5f) * (70f * MathF.PI / 180f);
-                context.Circle(ShapeMode.Fill, cx + MathF.Cos(a) * CompassRadius, cy + MathF.Sin(a) * CompassRadius, 5, color);
+                var px = cx + MathF.Cos(a) * CompassRadius;
+                var py = cy + MathF.Sin(a) * CompassRadius;
+                // Motion-blur ghosts trailing back toward the resting position.
+                for (var g = 1; g <= 2 && blur > 0; g++)
+                    context.Circle(ShapeMode.Fill, px, py - g * 3f * blur, 5, new Color(color.R, color.G, color.B, (int)(color.A * 0.35f * blur)));
+                context.Circle(ShapeMode.Fill, px, py, 5, color);
             }
         }
 
