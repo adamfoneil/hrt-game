@@ -30,6 +30,9 @@ internal partial class GameCore : Game
     private const float CompassShakeSeconds = 0.15f;
     private const float CompassShakePixels = 6f;
     private float _compassShakeUntil;
+    private const float EnemyFireFlashSeconds = 0.5f;
+    private static readonly Color EnemyFireColor = new(255, 0, 0);
+    private readonly Dictionary<CompassDirection, float> _fireFlashUntil = new();
     private const int HudHeight = 130;
 
     private static readonly Color HostageColor = new(30, 200, 70);
@@ -541,6 +544,7 @@ internal partial class GameCore : Game
                 case GuardFired g:
                     var dx = g.X - _ps.X;
                     var dy = g.Y - _ps.Y;
+                    _fireFlashUntil[HostageSystem.QuadrantFor(dx, dy)] = _clock + EnemyFireFlashSeconds;
                     guardHeard |= dx * dx + dy * dy <= GameSimulation.GuardShotHearingRadius * GameSimulation.GuardShotHearingRadius;
                     break;
                 case DroneDestroyed:
@@ -965,6 +969,8 @@ internal partial class GameCore : Game
         foreach (var (dir, centre) in quadrants)
         {
             var color = direction == dir ? hostileColor : HudOffColor;
+            if (_fireFlashUntil.TryGetValue(dir, out var flashUntil) && flashUntil > _clock)
+                color = EnemyFireColor;
             for (var i = 0; i < dots; i++)
             {
                 var a = centre + (i / (dots - 1f) - 0.5f) * (70f * MathF.PI / 180f);
