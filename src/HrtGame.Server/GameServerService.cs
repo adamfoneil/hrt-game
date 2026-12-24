@@ -22,6 +22,7 @@ public sealed class GameServerService(IOptions<ServerOptions> options, ILogger<G
             Log = message => logger.LogInformation("{Message}", message)
         };
         logger.LogInformation("HRT server listening on UDP {Port} ({Mode}).", server.Port, _options.Mode);
+        HrtGame.Sim.EventLog.Sink = message => logger.LogInformation("{Message}", message);
 
         if (await AddressFinder.FindPublicAsync() is { } publicAddress)
             logger.LogInformation("Join code: {Code}  (paste into Join game)", JoinCode.Encode(publicAddress, server.Port));

@@ -21,7 +21,8 @@ public readonly record struct PlayerInput(
     float AimX,
     float AimY,
     bool Stealth,
-    InputCommands Commands)
+    InputCommands Commands,
+    bool Paused = false)
 {
     public bool IsMoving => MoveX != 0 || MoveY != 0;
 

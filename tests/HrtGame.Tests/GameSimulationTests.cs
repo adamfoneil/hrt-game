@@ -128,4 +128,30 @@ public class GameSimulationTests
         Assert.Equal(2, sim.GetSnapshot().Players.Count);
         Assert.Equal(t0 + sim.GetSnapshot().Tick * GameSimulation.TickSeconds, sim.Time, 3);
     }
+
+    [Fact]
+    public void Paused_player_does_not_move_and_is_flagged_in_the_snapshot()
+    {
+        var sim = Create(GameMode.Range);
+        var second = sim.AddPlayer();
+        var x = second.X;
+        var y = second.Y;
+        var inputs = new Dictionary<int, PlayerInput> { [second.Id] = new PlayerInput(1, 1, 0, 0, false, InputCommands.None, Paused: true) };
+        for (var i = 0; i < 10; i++)
+            sim.Step(GameSimulation.TickSeconds, inputs);
+        Assert.Equal((x, y), (second.X, second.Y));
+        Assert.True(sim.GetSnapshot().Players.Single(p => p.Id == second.Id).Paused);
+    }
+
+    [Fact]
+    public void World_holds_still_while_every_player_is_paused()
+    {
+        var sim = Create();
+        var t0 = sim.Time;
+        var paused = new PlayerInput(0, 0, 0, 0, false, InputCommands.None, Paused: true);
+        for (var i = 0; i < 30; i++)
+            sim.Step(GameSimulation.TickSeconds, paused);
+        Assert.Equal(t0, sim.Time);
+        Assert.Equal(RoundPhase.Playing, sim.Phase);
+    }
 }

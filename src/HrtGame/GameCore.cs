@@ -477,13 +477,15 @@ internal partial class GameCore : Game
     {
         // Input goes out every frame (idle while a menu is up) and the host or network is always serviced.
         var idle = _menuOpen || _dialogOpen || _paused || _snap is null || _ps.IsDead;
+        var paused = _menuOpen || _dialogOpen || _paused;
+        var idleInput = default(PlayerInput) with { Paused = paused };
         if (_predictor is { Active: true } predictor)
         {
             // Fixed-rate sequenced inputs, so the host can tell the client exactly which ones it has applied.
             _inputAccumulator = Math.Min(_inputAccumulator + delta, 0.1f);
             while (_inputAccumulator >= GameSimulation.TickSeconds)
             {
-                var input = idle ? default : ReadInput();
+                var input = idle ? idleInput : ReadInput();
                 _client!.SendInput(input, predictor.Record(input));
                 _pendingCommands = InputCommands.None;
                 _inputAccumulator -= GameSimulation.TickSeconds;
@@ -492,7 +494,7 @@ internal partial class GameCore : Game
         }
         else
         {
-            _client!.SendInput(idle ? default : ReadInput());
+            _client!.SendInput(idle ? idleInput : ReadInput());
             _pendingCommands = InputCommands.None;
         }
         _pump!(delta);
@@ -676,6 +678,8 @@ internal partial class GameCore : Game
         var dir = new Vector2(MathF.Cos(_ps.Facing), MathF.Sin(_ps.Facing));
         context.Circle(ShapeMode.Fill, px, py, radius, _ps.IsDead ? DeadColor : PlayerColor);
         context.Circle(ShapeMode.Fill, px + dir.X * radius * 0.65f, py + dir.Y * radius * 0.65f, radius * 0.3f, FacingColor);
+        if (_ps.Paused)
+            DrawPauseIcon(context, px, py - radius - 8);
 
         foreach (var other in _snap.Players)
         {
@@ -687,6 +691,8 @@ internal partial class GameCore : Game
             var odir = new Vector2(MathF.Cos(other.Facing), MathF.Sin(other.Facing));
             context.Circle(ShapeMode.Fill, ox, oy, or, other.IsDead ? DeadColor : OtherPlayerColor);
             context.Circle(ShapeMode.Fill, ox + odir.X * or * 0.65f, oy + odir.Y * or * 0.65f, or * 0.3f, FacingColor);
+            if (other.Paused)
+                DrawPauseIcon(context, ox, oy - or - 8);
         }
 
         if (_pingRadius >= 0)
@@ -900,6 +906,12 @@ internal partial class GameCore : Game
     }
 
     /// <summary>Red ring outside the ping meter: progress of the nearest-to-escaping captured hostage's minimum escape time.</summary>
+    private static void DrawPauseIcon(RenderContext context, float cx, float cy)
+    {
+        context.Rectangle(ShapeMode.Fill, cx - 5, cy - 6, 3, 12, Color.White);
+        context.Rectangle(ShapeMode.Fill, cx + 2, cy - 6, 3, 12, Color.White);
+    }
+
     private void DrawEscapeMeter(RenderContext context, float cx, float cy)
     {
         var captured = _hostages.Where(h => h.IsCaptured && h.EscapeProgress < 1f).ToList();

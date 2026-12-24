@@ -67,7 +67,8 @@ public sealed record PlayerSnapshot(
     IReadOnlyList<int> RevealedHostages,
     int Shots,
     int TargetHits,
-    int TargetMisses);
+    int TargetMisses,
+    bool Paused = false);
 
 public sealed record SnapTargetSnapshot(float X, float Y);
 

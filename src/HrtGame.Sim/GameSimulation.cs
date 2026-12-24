@@ -31,6 +31,8 @@ public sealed class PlayerState
     public bool IsDead { get; internal set; }
     public bool IsMoving { get; internal set; }
 
+    /// <summary>The player's client is in a menu: immobile, untargetable and unable to act until it resumes.</summary>
+    public bool Paused { get; internal set; }
     /// <summary>Last sequenced client input applied to this player, echoed in snapshots for client-side prediction.</summary>
     public uint InputSeq { get; internal set; }
 
@@ -234,7 +236,7 @@ public sealed class GameSimulation
         var p = _players[0];
 
         Exit = LevelExit.Place(Map, seed, (int)p.X, (int)p.Y);
-        var csar = Mode == GameMode.Csar;
+        EventLog.Write(Time, $"Round {Round} started: {Mode}, seed {seed}, {_players.Count} player(s)", p.X, p.Y);        var csar = Mode == GameMode.Csar;
         _hostages = csar ? HostageSystem.Place(Map, seed, HostageTotal, (int)p.X, (int)p.Y) : Array.Empty<Hostage>();
         _enemies.Clear();
         _pendingSpawns.Clear();
@@ -304,7 +306,7 @@ public sealed class GameSimulation
         p.PrevX = body.X;
         p.PrevY = body.Y;
         p.IsDead = false;
-        p.StillTime = 0;
+        p.Paused = false;
         p.PingRadius = -1;
         p.EnemyRevealUntil = Array.Empty<float>();
         p.HostageRevealUntil = Array.Empty<float>();
@@ -325,7 +327,11 @@ public sealed class GameSimulation
         if (Phase != RoundPhase.Playing)
             return;
         _tick++;
-        AdvanceClock(delta);
+        // While every living player is paused the whole world holds still, exactly like single-player pause.
+        var alive = _players.Where(q => !q.IsDead).ToList();
+        var frozen = alive.Count > 0 && alive.All(q => inputs.TryGetValue(q.Id, out var i) && i.Paused);
+        if (!frozen)
+            AdvanceClock(delta);
 
         foreach (var p in _players)
         {
@@ -339,12 +345,18 @@ public sealed class GameSimulation
             var input = inputs.TryGetValue(p.Id, out var given)
                 ? given
                 : new PlayerInput(0, 0, p.X + MathF.Cos(p.Body.Facing), p.Y + MathF.Sin(p.Body.Facing), false, InputCommands.None);
+            p.Paused = input.Paused;
+            if (p.Paused)
+            {
+                p.IsMoving = false;
+                continue;
+            }
             StepPlayer(p, input, delta);
             if (Phase != RoundPhase.Playing)
                 return;
         }
 
-        if (!UpdateHostages(delta))
+        if (frozen || !UpdateHostages(delta))
             return;
 
         if (Mode == GameMode.Firefight && _enemies.Count > 0 && _enemies.All(e => e.IsDead))
@@ -353,7 +365,8 @@ public sealed class GameSimulation
             return;
         }
 
-        var living = _players.Where(q => !q.IsDead).ToList();
+        // Paused players are invisible to the guards.
+        var living = _players.Where(q => !q.IsDead && !q.Paused).ToList();
         var hit = new List<PlayerState>();
         foreach (var enemy in _enemies.ToList())
         {
@@ -373,7 +386,7 @@ public sealed class GameSimulation
             UpdateDrone(p, delta);
         foreach (var p in hit)
         {
-            EventLog.Write(Time, "Player killed by guard", p.X, p.Y);
+            EventLog.Write(Time, $"Player {p.Id} killed by guard", p.X, p.Y);
             p.IsDead = true;
         }
         if (_players.All(q => q.IsDead))
@@ -442,10 +455,10 @@ public sealed class GameSimulation
             if (!h.IsFollowing)
                 foreach (var p in _players)
                 {
-                    if (p.IsDead || !h.TryRescue(p.X, p.Y))
+                    if (p.IsDead || p.Paused || !h.TryRescue(p.X, p.Y))
                         continue;
                     _leaders[h] = p.Id;
-                    EventLog.Write(Time, "Hostage rescued by player", h.X, h.Y);
+                    EventLog.Write(Time, $"Hostage rescued by player {p.Id}", h.X, h.Y);
                     _events.Add(new HostageRescued(i));
                     break;
                 }
@@ -629,7 +642,7 @@ public sealed class GameSimulation
                 continue;
             _events.Add(new DroneDestroyed(p.Id, p.DroneX, p.DroneY));
             p.DroneRevealUntil[g] = Time + DroneRevealSeconds;
-            EventLog.Write(Time, "Drone shot down by guard", g.X, g.Y);
+            EventLog.Write(Time, $"Player {p.Id}'s drone shot down by guard", g.X, g.Y);
             p.DroneActive = false;
             p.DroneSeen.Clear();
             break;
@@ -702,7 +715,7 @@ public sealed class GameSimulation
         if (SnapAimActive(p) && SnapTarget(p) is { } snap)
         {
             snapped = true;
-            EventLog.Write(Time, "Aim snap in effect - shot locked onto enemy", snap.X, snap.Y);
+            EventLog.Write(Time, $"Player {p.Id} aim snap in effect - shot locked onto enemy", snap.X, snap.Y);
             var len = Dist(p, snap.X, snap.Y);
             dx = (snap.X - p.X) / len;
             dy = (snap.Y - p.Y) / len;
@@ -751,13 +764,13 @@ public sealed class GameSimulation
                 e.ReactToShot(x, y, p.X, p.Y, EnemyOptions);
         if (shotHostage is not null)
         {
-            EventLog.Write(Time, "Hostage shot by player - mission failed", shotHostage.X, shotHostage.Y);
+            EventLog.Write(Time, $"Hostage shot by player {p.Id} - mission failed", shotHostage.X, shotHostage.Y);
             EndRound(false, true);
             return;
         }
         if (guard is not null)
         {
-            EventLog.Write(Time, "Guard killed by player", guard.X, guard.Y);
+            EventLog.Write(Time, $"Guard killed by player {p.Id}", guard.X, guard.Y);
             guard.Kill();
             if (Mode != GameMode.Firefight)
             {
@@ -821,7 +834,7 @@ public sealed class GameSimulation
                 p.Slots.ToArray(), Math.Max(0f, p.SnapAimUntil - Time),
                 snap is null ? null : new SnapTargetSnapshot(snap.X, snap.Y),
                 p.DroneActive ? new DroneSnapshot(p.DroneX, p.DroneY) : null,
-                p.ExitRevealed, revealedEnemies, revealedHostages, p.Shots, p.TargetHits, p.TargetMisses);
+                p.ExitRevealed, revealedEnemies, revealedHostages, p.Shots, p.TargetHits, p.TargetMisses, p.Paused);
         }).ToList();
         var enemies = _enemies.Select((e, i) => new EnemySnapshot(i, e.X, e.Y, e.Facing, e.State, e.Awareness, e.IsDead)).ToList();
         var hostages = _hostages.Select((h, i) => new HostageSnapshot(
