@@ -492,7 +492,7 @@ internal partial class GameCore : Game
             while (_inputAccumulator >= GameSimulation.TickSeconds)
             {
                 var input = idle ? idleInput : ReadInput();
-                _client!.SendInput(input, predictor.Record(input));
+                _client!.SendInput(input, predictor.Record(input, _hostages.Select(h => (h.X, h.Y)).ToArray()));
                 _pendingCommands = InputCommands.None;
                 _inputAccumulator -= GameSimulation.TickSeconds;
             }
@@ -516,7 +516,7 @@ internal partial class GameCore : Game
             _lastTick = _snap.Tick;
             _sinceSnapshot = 0;
             if (_predictor is { Active: true })
-                _predictor.Reconcile(_ps.X, _ps.Y, _ps.InputSeq);
+                _predictor.Reconcile(_ps.X, _ps.Y, _ps.InputSeq, _hostages.Select(h => (h.X, h.Y)).ToArray());
         }
         else
             _sinceSnapshot += delta;

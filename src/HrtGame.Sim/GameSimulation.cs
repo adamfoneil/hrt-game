@@ -423,7 +423,8 @@ public sealed class GameSimulation
         p.IsMoving = input.IsMoving;
 
         AdvancePing(p, delta);
-        PlayerMovement.Apply(p.Body, Map, StealthOptions, input.MoveX, input.MoveY, p.Stealth, delta);
+        PlayerMovement.Apply(p.Body, Map, StealthOptions, input.MoveX, input.MoveY, p.Stealth, delta,
+            _hostages.Select(h => (h.X, h.Y)).ToArray());
 
         if (SnapAimActive(p) && SnapTarget(p) is { } snap)
             p.Body.AimAt(snap.X, snap.Y);
@@ -449,6 +450,7 @@ public sealed class GameSimulation
     /// <summary>Returns false if the round ended this tick.</summary>
     private bool UpdateHostages(float delta)
     {
+        var players = _players.Where(p => !p.IsDead).Select(p => (p.X, p.Y)).ToArray();
         for (var i = 0; i < _hostages.Count; i++)
         {
             var h = _hostages[i];
@@ -467,15 +469,15 @@ public sealed class GameSimulation
             {
                 var leader = _players.First(q => q.Id == _leaders[h]);
                 if (AllRescued && Exit.Contains(leader.X, leader.Y))
-                    h.Rush(leader.X, leader.Y, Exit.CentreX, Exit.CentreY, delta);
+                    h.Rush(leader.X, leader.Y, Exit.CentreX, Exit.CentreY, delta, players);
                 else
-                    h.Follow(leader.X, leader.Y, delta);
-                if (Exit.Contains(h.X, h.Y) && _exitedHostages.Add(h))
+                    h.Follow(leader.X, leader.Y, delta, players);
+                if (HostageAtExit(h) && _exitedHostages.Add(h))
                     _events.Add(new HostageAtExit(i));
             }
             else
             {
-                h.UpdateAutonomous(Map, Alive, EnemyOptions, StealthOptions, Exit, delta);
+                h.UpdateAutonomous(Map, Alive, EnemyOptions, StealthOptions, Exit, delta, players);
                 if (h.IsCaptured && !wasCaptured)
                 {
                     EventLog.Write(Time, $"Hostage captured by guard (escape hold {h.EscapeHoldSeconds:F1}s)", h.X, h.Y);
@@ -489,13 +491,18 @@ public sealed class GameSimulation
             EndRound(false, false);
             return false;
         }
-        if (AllRescued && _hostages.All(h => Exit.Contains(h.X, h.Y)))
+        if (AllRescued && _hostages.All(HostageAtExit))
         {
             EndRound(true, false);
             return false;
         }
         return true;
     }
+
+    private bool HostageAtExit(Hostage h) =>
+        Exit.Contains(h.X, h.Y) ||
+        (h.IsFollowing && _players.Any(p => p.Id == _leaders[h] && Exit.Contains(p.X, p.Y))
+            && Exit.TouchesHostage(h.X, h.Y));
 
     private void EndRound(bool won, bool friendlyFire)
     {

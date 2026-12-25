@@ -45,10 +45,14 @@ public sealed class Player
         Facing = MathF.Atan2(targetY - Y, targetX - X);
 
     /// <summary>Moves by (dx, dy) tiles, resolving each axis separately so the player slides along walls.</summary>
-    public void Move(TileMap map, float dx, float dy)
+    public void Move(TileMap map, float dx, float dy, IReadOnlyList<(float X, float Y)>? hostages = null)
     {
+        if (hostages is not null)
+            dx *= Hostage.MovementFraction(X, Y, dx, 0, hostages);
         if (!Collides(map, X + dx, Y))
             X += dx;
+        if (hostages is not null)
+            dy *= Hostage.MovementFraction(X, Y, 0, dy, hostages);
         if (!Collides(map, X, Y + dy))
             Y += dy;
     }

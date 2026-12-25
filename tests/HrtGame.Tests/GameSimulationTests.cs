@@ -59,6 +59,31 @@ public class GameSimulationTests
     }
 
     [Fact]
+    public void Approaching_a_hostage_rescues_them_without_preventing_friendly_fire()
+    {
+        var sim = Create();
+        var p = sim.Players[0];
+        foreach (var enemy in sim.Enemies)
+            enemy.Kill();
+        var (dx, dy) = new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) }
+            .First(d => sim.Map.IsFloor((int)(p.X + d.Item1), (int)(p.Y + d.Item2)));
+        var hostage = new Hostage(p.X + dx * 0.7f, p.Y + dy * 0.7f);
+        var hostages = Assert.IsType<List<Hostage>>(sim.Hostages);
+        hostages.Clear();
+        hostages.Add(hostage);
+
+        sim.Step(GameSimulation.TickSeconds, new PlayerInput(dx, dy, p.X - dx, p.Y - dy, false, InputCommands.Fire));
+
+        var distance = MathF.Sqrt(MathF.Pow(hostage.X - p.X, 2) + MathF.Pow(hostage.Y - p.Y, 2));
+        Assert.True(distance >= Hostage.MinimumPlayerDistance - 0.00001f);
+        Assert.True(hostage.IsFollowing);
+        Assert.Equal(RoundPhase.Playing, sim.Phase);
+
+        sim.Step(0.3f, Idle(hostage.X, hostage.Y, InputCommands.Fire));
+        Assert.Equal(RoundPhase.LostFriendlyFire, sim.Phase);
+    }
+
+    [Fact]
     public void Regenerate_command_starts_a_fresh_level_with_a_new_seed()
     {
         var sim = Create();

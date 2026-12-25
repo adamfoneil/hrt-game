@@ -34,6 +34,45 @@ public class HostageTests
     }
 
     [Fact]
+    public void Player_movement_stops_at_hostage_but_can_move_away()
+    {
+        var map = new TileMap(10, 10);
+        for (var y = 0; y < map.Height; y++)
+            for (var x = 0; x < map.Width; x++)
+                map[x, y] = Tile.Floor;
+        var player = new Player(2, 2);
+        var hostages = new[] { (X: 4f, Y: 2f) };
+
+        player.Move(map, 4, 0, hostages);
+        Assert.Equal(4f - Hostage.MinimumPlayerDistance, player.X, 5);
+        player.Move(map, -1, 0, hostages);
+        Assert.Equal(3f - Hostage.MinimumPlayerDistance, player.X, 5);
+    }
+
+    [Fact]
+    public void Rushing_hostage_stops_before_player_and_can_touch_exit()
+    {
+        var h = new Hostage(2.5f, 3.5f);
+        Assert.True(h.TryRescue(3.2f, 3.5f));
+        var players = new[] { (X: 4.5f, Y: 3.5f) };
+        var exit = new LevelExit(4, 3);
+
+        h.Rush(4.5f, 3.5f, exit.CentreX, exit.CentreY, 2, players);
+
+        Assert.Equal(4.5f - Hostage.MinimumPlayerDistance, h.X, 5);
+        Assert.True(exit.TouchesHostage(h.X, h.Y));
+    }
+
+    [Fact]
+    public void Movement_cannot_cross_another_player_even_with_a_large_step()
+    {
+        var players = new[] { (X: 3f, Y: 2f), (X: 5f, Y: 2f) };
+        var fraction = Hostage.MovementFraction(1, 2, 8, 0, players);
+        Assert.Equal((2f - Hostage.MinimumPlayerDistance) / 8f, fraction, 5);
+        Assert.Equal(1f, Hostage.MovementFraction(2.5f, 2, -1, 0, players));
+    }
+
+    [Fact]
     public void Exit_is_far_from_start_and_on_floor()
     {
         var map = MazeGenerator.Generate(7, new MazeOptions());
