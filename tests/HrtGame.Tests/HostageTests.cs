@@ -34,6 +34,66 @@ public class HostageTests
     }
 
     [Fact]
+    public void Hostage_yields_ahead_of_player_moving_toward_it()
+    {
+        var map = new TileMap(10, 10);
+        for (var y = 0; y < map.Height; y++)
+            for (var x = 0; x < map.Width; x++)
+                map[x, y] = Tile.Floor;
+        var h = new Hostage(2.8f, 2f);
+
+        h.YieldFromPlayer(map, 2, 2, 3, 2);
+
+        Assert.Equal(3f + Hostage.MinimumPlayerDistance, h.X, 5);
+        Assert.Equal(2f, h.Y, 5);
+        h.YieldFromPlayer(map, 3, 2, 2, 2);
+        Assert.Equal(3f + Hostage.MinimumPlayerDistance, h.X, 5);
+    }
+
+    [Fact]
+    public void Rushing_hostage_stops_before_player_and_can_touch_exit()
+    {
+        var h = new Hostage(2.5f, 3.5f);
+        Assert.True(h.TryRescue(3.2f, 3.5f));
+        var players = new[] { (X: 4.5f, Y: 3.5f) };
+        var exit = new LevelExit(4, 3);
+
+        h.Rush(4.5f, 3.5f, exit.CentreX, exit.CentreY, 2, players);
+
+        Assert.Equal(4.5f - Hostage.MinimumPlayerDistance, h.X, 5);
+        Assert.True(exit.TouchesHostage(h.X, h.Y));
+    }
+
+    [Fact]
+    public void Movement_cannot_cross_another_player_even_with_a_large_step()
+    {
+        var players = new[] { (X: 3f, Y: 2f), (X: 5f, Y: 2f) };
+        var fraction = Hostage.MovementFraction(1, 2, 8, 0, players);
+        Assert.Equal((2f - Hostage.MinimumPlayerDistance) / 8f, fraction, 5);
+        Assert.Equal(1f, Hostage.MovementFraction(2.5f, 2, -1, 0, players));
+    }
+
+    [Fact]
+    public void Hostage_dodges_shot_when_near_player_but_not_when_far()
+    {
+        var map = new TileMap(10, 10);
+        for (var y = 0; y < map.Height; y++)
+            for (var x = 0; x < map.Width; x++)
+                map[x, y] = Tile.Floor;
+        var close = new Hostage(2.5f, 2f);
+        var players = new[] { (X: 2f, Y: 2f) };
+            Assert.True(close.TryRescue(2f, 2f));
+
+        Assert.True(close.DodgeLineOfFire(map, 2, 2, 1, 0, players));
+        Assert.True(MathF.Abs(close.Y - 2f) > 0.35f);
+
+        var far = new Hostage(3, 2);
+        Assert.False(far.DodgeLineOfFire(map, 2, 2, 1, 0, players));
+        Assert.Equal(3f, far.X);
+        Assert.Equal(2f, far.Y);
+    }
+
+    [Fact]
     public void Exit_is_far_from_start_and_on_floor()
     {
         var map = MazeGenerator.Generate(7, new MazeOptions());

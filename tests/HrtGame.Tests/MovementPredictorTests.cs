@@ -46,4 +46,22 @@ public class MovementPredictorTests
         predictor.Decay(1f);
         Assert.Equal(me.X + 0.5f, predictor.View(1f).X, 2);
     }
+
+    [Fact]
+    public void Prediction_and_replay_do_not_block_on_hostages()
+    {
+        var map = new TileMap(10, 10);
+        for (var y = 0; y < map.Height; y++)
+            for (var x = 0; x < map.Width; x++)
+                map[x, y] = Tile.Floor;
+        var predictor = new MovementPredictor(new PlayerStealthOptions());
+        predictor.Reset(map, 2, 2);
+        var input = new PlayerInput(1, 0, 4, 2, false, InputCommands.None);
+        for (var i = 0; i < 30; i++)
+            predictor.Record(input);
+
+        Assert.True(predictor.X > 3.5f);
+        predictor.Reconcile(2, 2, 0);
+        Assert.True(predictor.X > 3.5f);
+    }
 }

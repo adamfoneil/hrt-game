@@ -17,6 +17,9 @@ public sealed class Hostage
     public const float TouchDistance = 0.8f;
     public const float FollowDistance = 1.3f;
     public const float Speed = 5f;
+    public const float MinimumPlayerDistance = 15f / 24f;
+    public const float LineOfFireDistance = 20f / 24f;
+    private const float ShotRadius = 0.35f;
 
     /// <summary>Wandering speed of an unrescued hostage, as a fraction of the player's stealth speed.</summary>
     public const float WanderSpeedScale = 0.6f;
@@ -70,7 +73,7 @@ public sealed class Hostage
     /// touches it, it is captured and walked to the exit.
     /// </summary>
     public void UpdateAutonomous(TileMap map, IReadOnlyList<Enemy> enemies, EnemyOptions options,
-        PlayerStealthOptions stealth, LevelExit exit, float delta)
+        PlayerStealthOptions stealth, LevelExit exit, float delta, IReadOnlyList<(float X, float Y)>? players = null)
     {
         if (IsFollowing || ReachedExit)
             return;
@@ -86,7 +89,7 @@ public sealed class Hostage
                 return;
             }
             if (_path.Count > 0)
-                MoveAlong(options.PatrolSpeed * delta);
+                MoveAlong(options.PatrolSpeed * delta, players);
             if (exit.Contains(X, Y))
                 ReachedExit = true;
             return;
@@ -142,7 +145,7 @@ public sealed class Hostage
             }
         }
 
-        MoveAlong(stealth.StealthSpeed * WanderSpeedScale * delta);
+        MoveAlong(stealth.StealthSpeed * WanderSpeedScale * delta, players);
     }
 
     private void PickDestination(TileMap map)
@@ -161,23 +164,22 @@ public sealed class Hostage
         }
     }
 
-    private void MoveAlong(float remaining)
+    private void MoveAlong(float remaining, IReadOnlyList<(float X, float Y)>? players)
     {
         while (remaining > 0 && _path.Count > 0)
         {
             var (tx, ty) = _path[0];
             var d = Dist(X, Y, tx, ty);
+            var step = MathF.Min(d, remaining);
+            if (d > 0 && !MoveTowards(tx, ty, step, players))
+                return;
             if (d <= remaining)
             {
-                X = tx;
-                Y = ty;
                 remaining -= d;
                 _path.RemoveAt(0);
             }
             else
             {
-                X += (tx - X) / d * remaining;
-                Y += (ty - Y) / d * remaining;
                 remaining = 0;
             }
         }
@@ -200,7 +202,83 @@ public sealed class Hostage
         return true;
     }
 
-    public void Follow(float playerX, float playerY, float delta)
+    /// <summary>Moves ahead of a player approaching along the same path.</summary>
+    public void YieldFromPlayer(TileMap map, float previousX, float previousY, float playerX, float playerY)
+    {
+        var dx = playerX - previousX;
+        var dy = playerY - previousY;
+        var length = MathF.Sqrt(dx * dx + dy * dy);
+        if (length == 0)
+            return;
+
+        var ux = dx / length;
+        var uy = dy / length;
+        var hx = X - previousX;
+        var hy = Y - previousY;
+        var along = hx * ux + hy * uy;
+        var side = hx * uy - hy * ux;
+        if (along < 0 || along > length + MinimumPlayerDistance || MathF.Abs(side) >= MinimumPlayerDistance)
+            return;
+
+        var targetAlong = MathF.Max(along, length + MinimumPlayerDistance);
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            var x = previousX + ux * targetAlong + uy * side;
+            var y = previousY + uy * targetAlong - ux * side;
+            if (map.IsFloor((int)MathF.Floor(x), (int)MathF.Floor(y)))
+            {
+                X = x;
+                Y = y;
+                return;
+            }
+            targetAlong += 0.25f;
+        }
+    }
+
+    /// <summary>Steps sideways out of the player's shot path when close enough to react.</summary>
+    public bool DodgeLineOfFire(TileMap map, float playerX, float playerY, float directionX, float directionY,
+        IReadOnlyList<(float X, float Y)> players)
+    {
+        var dx = X - playerX;
+        var dy = Y - playerY;
+        var distance = MathF.Sqrt(dx * dx + dy * dy);
+        if (distance > LineOfFireDistance)
+            return false;
+
+        var directionLength = MathF.Sqrt(directionX * directionX + directionY * directionY);
+        if (directionLength == 0)
+            return false;
+        var ux = directionX / directionLength;
+        var uy = directionY / directionLength;
+        var along = dx * ux + dy * uy;
+        if (along < 0)
+            return false;
+        var side = dx * uy - dy * ux;
+        if (MathF.Abs(side) >= ShotRadius)
+            return false;
+
+        var sideDistance = ShotRadius + 0.05f;
+        var sideX = uy;
+        var sideY = -ux;
+        var candidates = new[]
+        {
+            (X: playerX + ux * along + sideX * sideDistance, Y: playerY + uy * along + sideY * sideDistance),
+            (X: playerX + ux * along - sideX * sideDistance, Y: playerY + uy * along - sideY * sideDistance),
+        };
+        var candidate = candidates
+            .Where(p => map.IsFloor((int)MathF.Floor(p.X), (int)MathF.Floor(p.Y)))
+            .Where(p => players.All(q => Dist(p.X, p.Y, q.X, q.Y) >= MinimumPlayerDistance))
+            .OrderBy(p => Dist(X, Y, p.X, p.Y))
+            .Select(p => ((float X, float Y)?)p)
+            .FirstOrDefault();
+        if (candidate is null)
+            return false;
+
+        (X, Y) = candidate.Value;
+        return true;
+    }
+
+    public void Follow(float playerX, float playerY, float delta, IReadOnlyList<(float X, float Y)>? players = null)
     {
         if (!IsFollowing)
             return;
@@ -233,14 +311,14 @@ public sealed class Hostage
         if (_paused)
             return;
 
-        Advance(Speed * delta);
+        Advance(Speed * delta, players);
     }
 
     /// <summary>
     /// Player is on the exit: ignore reaction delays and stops, retrace the player's trail,
     /// then head for the exit tile centre.
     /// </summary>
-    public void Rush(float playerX, float playerY, float exitX, float exitY, float delta)
+    public void Rush(float playerX, float playerY, float exitX, float exitY, float delta, IReadOnlyList<(float X, float Y)>? players = null)
     {
         if (!IsFollowing)
             return;
@@ -249,44 +327,70 @@ public sealed class Hostage
         if (Dist(last.Item1, last.Item2, playerX, playerY) >= TrailSpacing)
             _trail.Add((playerX, playerY));
 
-        var left = Advance(Speed * delta);
+        var left = Advance(Speed * delta, players);
         if (left > 0)
         {
             var d = Dist(X, Y, exitX, exitY);
-            if (d <= left)
-            {
-                X = exitX;
-                Y = exitY;
-            }
-            else
-            {
-                X += (exitX - X) / d * left;
-                Y += (exitY - Y) / d * left;
-            }
+            if (d > 0)
+                MoveTowards(exitX, exitY, MathF.Min(d, left), players);
         }
     }
 
-    private float Advance(float remaining)
+    private float Advance(float remaining, IReadOnlyList<(float X, float Y)>? players)
     {
         while (remaining > 0 && _trail.Count > 0)
         {
             var (tx, ty) = _trail[0];
             var d = Dist(X, Y, tx, ty);
+            var step = MathF.Min(d, remaining);
+            if (d > 0 && !MoveTowards(tx, ty, step, players))
+                return 0;
             if (d <= remaining)
             {
-                X = tx;
-                Y = ty;
                 remaining -= d;
                 _trail.RemoveAt(0);
             }
             else
             {
-                X += (tx - X) / d * remaining;
-                Y += (ty - Y) / d * remaining;
                 remaining = 0;
             }
         }
         return remaining;
+    }
+
+    private bool MoveTowards(float x, float y, float distance, IReadOnlyList<(float X, float Y)>? players)
+    {
+        var d = Dist(X, Y, x, y);
+        var dx = (x - X) / d * distance;
+        var dy = (y - Y) / d * distance;
+        var fraction = players is null ? 1f : MovementFraction(X, Y, dx, dy, players);
+        X += dx * fraction;
+        Y += dy * fraction;
+        return fraction == 1f;
+    }
+
+    /// <summary>Limits a movement segment before it enters the exclusion circle around any obstacle.</summary>
+    public static float MovementFraction(float x, float y, float dx, float dy, IReadOnlyList<(float X, float Y)> obstacles)
+    {
+        double a = (double)dx * dx + (double)dy * dy;
+        if (a == 0)
+            return 1f;
+        var fraction = 1d;
+        foreach (var (ox, oy) in obstacles)
+        {
+            double rx = (double)x - ox, ry = (double)y - oy;
+            double b = rx * dx + ry * dy;
+            double c = rx * rx + ry * ry - (double)MinimumPlayerDistance * MinimumPlayerDistance;
+            if (b >= 0)
+                continue;
+            if (c <= 0)
+                return 0f;
+            var discriminant = b * b - a * c;
+            if (discriminant <= 0)
+                continue;
+            fraction = Math.Min(fraction, Math.Max(0, (-b - Math.Sqrt(discriminant)) / a));
+        }
+        return (float)fraction;
     }
 
     private float Range(float min, float max) => min + (float)_rng.NextDouble() * (max - min);
@@ -298,6 +402,7 @@ public sealed class Hostage
 /// <summary>The tile the player must reach, with the hostage in tow, to complete the level.</summary>
 public readonly record struct LevelExit(int X, int Y)
 {
+    private const float HostageRadius = 0.3f;
     public float CentreX => X + 0.5f;
     public float CentreY => Y + 0.5f;
 
@@ -322,6 +427,13 @@ public readonly record struct LevelExit(int X, int Y)
     }
 
     public bool Contains(float px, float py) => (int)MathF.Floor(px) == X && (int)MathF.Floor(py) == Y;
+
+    public bool TouchesHostage(float px, float py)
+    {
+        var dx = px - Math.Clamp(px, X, X + 1);
+        var dy = py - Math.Clamp(py, Y, Y + 1);
+        return dx * dx + dy * dy <= HostageRadius * HostageRadius;
+    }
 }
 
 /// <summary>State of the compass HUD: which quadrant to light and whether the proximity light is on.</summary>
