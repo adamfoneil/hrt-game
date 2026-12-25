@@ -40,25 +40,31 @@ public class MazeGeneratorTests
         }
     }
 
-    [Fact]
-    public void Clipped_parallelograms_open_wall_tiles_without_breaking_connectivity_or_area_limit()
+    [Theory]
+    [InlineData(0.15)]
+    [InlineData(0.05)]
+    public void Clipped_parallelograms_open_wall_tiles_without_breaking_connectivity_or_area_limit(double fraction)
     {
-        var options = new MazeOptions();
-        var original = MazeGenerator.Generate(23, options with { ClippedAreaCount = 0 });
-        var clipped = MazeGenerator.Generate(23, options);
+        var options = new MazeOptions { MaxClippedAreaFraction = fraction };
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var original = MazeGenerator.Generate(seed, options with { ClippedAreaCount = 0 });
+            var clipped = MazeGenerator.Generate(seed, options);
 
-        var removedWalls = clipped.FloorCount - original.FloorCount;
-        Assert.True(removedWalls > 0);
-        Assert.True(removedWalls <= (int)(clipped.Width * clipped.Height * options.MaxClippedAreaFraction));
-        Assert.True(clipped.IsFullyConnected());
-        Assert.Equal(Flatten(clipped), Flatten(MazeGenerator.Generate(23, options)));
+            var removedWalls = clipped.FloorCount - original.FloorCount;
+            Assert.True(removedWalls > 0, $"seed {seed}");
+            Assert.True(removedWalls <= (int)(clipped.Width * clipped.Height * fraction), $"seed {seed}");
+            Assert.True(clipped.IsFullyConnected(), $"seed {seed}");
+            Assert.Equal(Flatten(clipped), Flatten(MazeGenerator.Generate(seed, options)));
+        }
     }
 
     [Fact]
-    public void Clipping_options_reject_area_limits_above_twenty_five_percent()
+    public void Clipping_defaults_to_fifteen_percent_and_rejects_larger_limits()
     {
+        Assert.Equal(0.15, new MazeOptions().MaxClippedAreaFraction);
         Assert.Throws<ArgumentException>(() =>
-            MazeGenerator.Generate(1, new MazeOptions { MaxClippedAreaFraction = 0.26 }));
+            MazeGenerator.Generate(1, new MazeOptions { MaxClippedAreaFraction = 0.151 }));
     }
 
     [Fact]

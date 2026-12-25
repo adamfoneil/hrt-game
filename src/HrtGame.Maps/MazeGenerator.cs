@@ -23,8 +23,8 @@ public sealed record MazeOptions
     /// <summary>Number of randomly placed parallelogram regions to clip from the maze.</summary>
     public int ClippedAreaCount { get; init; } = 3;
 
-    /// <summary>Maximum fraction of map tiles that clipping may open (up to 25%).</summary>
-    public double MaxClippedAreaFraction { get; init; } = 0.25;
+    /// <summary>Maximum fraction of map tiles that clipping may open (up to 15%).</summary>
+    public double MaxClippedAreaFraction { get; init; } = 0.15;
 }
 
 /// <summary>
@@ -107,7 +107,7 @@ public static class MazeGenerator
             throw new ArgumentException("Maze must have at least one cell in each direction.");
         if (o.MinCorridorWidth < 1 || o.MaxCorridorWidth < o.MinCorridorWidth)
             throw new ArgumentException("Invalid corridor width range.");
-        if (o.ClippedAreaCount < 0 || !(o.MaxClippedAreaFraction >= 0 && o.MaxClippedAreaFraction <= 0.25))
+        if (o.ClippedAreaCount < 0 || !(o.MaxClippedAreaFraction >= 0 && o.MaxClippedAreaFraction <= 0.15))
             throw new ArgumentException("Invalid maze clipping options.");
     }
 
