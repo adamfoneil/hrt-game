@@ -1,7 +1,8 @@
 # hrt-game
 A top-down 2D hostage rescue game inspired by Rainbow Six/Ghost Recon, but with very simple graphics.
 
-Quick demo:
+Demos:
+[YouTube](https://www.youtube.com/watch?v=AywRzOoB0dc)
 [OneDrive](https://1drv.ms/v/c/8cd526f2191d2ef8/IQCQlUoOMcLrR5iwBLiW8dCoAbUBQdP33dt8lCXoe71XL0w?e=nUKxiQ)
 
 ![screenshot1](assets/screenshot1.png)
