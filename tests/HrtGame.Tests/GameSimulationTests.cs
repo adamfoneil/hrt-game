@@ -65,6 +65,7 @@ public class GameSimulationTests
         var p = sim.Players[0];
         foreach (var enemy in sim.Enemies)
             enemy.Kill();
+        var (startX, startY) = (p.X, p.Y);
         var (dx, dy) = new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) }
             .First(d => sim.Map.IsFloor((int)(p.X + d.Item1), (int)(p.Y + d.Item2)));
         var hostage = new Hostage(p.X + dx * 0.7f, p.Y + dy * 0.7f);
@@ -72,14 +73,22 @@ public class GameSimulationTests
         hostages.Clear();
         hostages.Add(hostage);
 
-        sim.Step(GameSimulation.TickSeconds, new PlayerInput(dx, dy, p.X - dx, p.Y - dy, false, InputCommands.Fire));
+        sim.Step(GameSimulation.TickSeconds, new PlayerInput(dx, dy, hostage.X, hostage.Y, false, InputCommands.Fire));
 
         var distance = MathF.Sqrt(MathF.Pow(hostage.X - p.X, 2) + MathF.Pow(hostage.Y - p.Y, 2));
+        Assert.NotEqual((startX, startY), (p.X, p.Y));
         Assert.True(distance >= Hostage.MinimumPlayerDistance - 0.00001f);
         Assert.True(hostage.IsFollowing);
         Assert.Equal(RoundPhase.Playing, sim.Phase);
+        Assert.True(dx != 0 ? MathF.Abs(hostage.Y - p.Y) > 0.35f : MathF.Abs(hostage.X - p.X) > 0.35f);
 
-        sim.Step(0.3f, Idle(hostage.X, hostage.Y, InputCommands.Fire));
+        hostages.Clear();
+        var shotDirection = new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) }
+            .First(d => sim.Map.IsFloor((int)(p.X + d.Item1), (int)(p.Y + d.Item2))
+                && sim.Map.IsFloor((int)(p.X + d.Item1 * 1.5f), (int)(p.Y + d.Item2 * 1.5f)));
+        var distantHostage = new Hostage(p.X + shotDirection.Item1 * 1.5f, p.Y + shotDirection.Item2 * 1.5f);
+        hostages.Add(distantHostage);
+        sim.Step(0.3f, Idle(distantHostage.X, distantHostage.Y, InputCommands.Fire));
         Assert.Equal(RoundPhase.LostFriendlyFire, sim.Phase);
     }
 

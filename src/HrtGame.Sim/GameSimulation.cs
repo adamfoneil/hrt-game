@@ -423,13 +423,20 @@ public sealed class GameSimulation
         p.IsMoving = input.IsMoving;
 
         AdvancePing(p, delta);
-        PlayerMovement.Apply(p.Body, Map, StealthOptions, input.MoveX, input.MoveY, p.Stealth, delta,
-            _hostages.Select(h => (h.X, h.Y)).ToArray());
+        var (previousX, previousY) = (p.X, p.Y);
+        PlayerMovement.Apply(p.Body, Map, StealthOptions, input.MoveX, input.MoveY, p.Stealth, delta);
+        foreach (var hostage in _hostages)
+            hostage.YieldFromPlayer(Map, previousX, previousY, p.X, p.Y);
+        RescueHostages(p);
 
         if (SnapAimActive(p) && SnapTarget(p) is { } snap)
             p.Body.AimAt(snap.X, snap.Y);
         else
             p.Body.AimAt(input.AimX, input.AimY);
+
+        var nearbyPlayers = _players.Where(q => !q.IsDead).Select(q => (q.X, q.Y)).ToArray();
+        foreach (var hostage in _hostages)
+            hostage.DodgeLineOfFire(Map, p.X, p.Y, MathF.Cos(p.Body.Facing), MathF.Sin(p.Body.Facing), nearbyPlayers);
 
         if (input.Has(InputCommands.Ping))
             TryPing(p);
@@ -445,6 +452,19 @@ public sealed class GameSimulation
         CollectPowerups(p);
         if (ReferenceEquals(p, _players[0]))
             _fog?.Update(p.X, p.Y, p.Body.Facing);
+    }
+
+    private void RescueHostages(PlayerState p)
+    {
+        for (var i = 0; i < _hostages.Count; i++)
+        {
+            var hostage = _hostages[i];
+            if (hostage.IsFollowing || !hostage.TryRescue(p.X, p.Y))
+                continue;
+            _leaders[hostage] = p.Id;
+            EventLog.Write(Time, $"Hostage rescued by player {p.Id}", hostage.X, hostage.Y);
+            _events.Add(new HostageRescued(i));
+        }
     }
 
     /// <summary>Returns false if the round ended this tick.</summary>

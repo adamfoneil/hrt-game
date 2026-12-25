@@ -18,6 +18,8 @@ public sealed class Hostage
     public const float FollowDistance = 1.3f;
     public const float Speed = 5f;
     public const float MinimumPlayerDistance = 15f / 24f;
+    public const float LineOfFireDistance = 20f / 24f;
+    private const float ShotRadius = 0.35f;
 
     /// <summary>Wandering speed of an unrescued hostage, as a fraction of the player's stealth speed.</summary>
     public const float WanderSpeedScale = 0.6f;
@@ -197,6 +199,82 @@ public sealed class Hostage
         Captor = null;
         _path.Clear();
         _trail.Clear();
+        return true;
+    }
+
+    /// <summary>Moves ahead of a player approaching along the same path.</summary>
+    public void YieldFromPlayer(TileMap map, float previousX, float previousY, float playerX, float playerY)
+    {
+        var dx = playerX - previousX;
+        var dy = playerY - previousY;
+        var length = MathF.Sqrt(dx * dx + dy * dy);
+        if (length == 0)
+            return;
+
+        var ux = dx / length;
+        var uy = dy / length;
+        var hx = X - previousX;
+        var hy = Y - previousY;
+        var along = hx * ux + hy * uy;
+        var side = hx * uy - hy * ux;
+        if (along < 0 || along > length + MinimumPlayerDistance || MathF.Abs(side) >= MinimumPlayerDistance)
+            return;
+
+        var targetAlong = MathF.Max(along, length + MinimumPlayerDistance);
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            var x = previousX + ux * targetAlong + uy * side;
+            var y = previousY + uy * targetAlong - ux * side;
+            if (map.IsFloor((int)MathF.Floor(x), (int)MathF.Floor(y)))
+            {
+                X = x;
+                Y = y;
+                return;
+            }
+            targetAlong += 0.25f;
+        }
+    }
+
+    /// <summary>Steps sideways out of the player's shot path when close enough to react.</summary>
+    public bool DodgeLineOfFire(TileMap map, float playerX, float playerY, float directionX, float directionY,
+        IReadOnlyList<(float X, float Y)> players)
+    {
+        var dx = X - playerX;
+        var dy = Y - playerY;
+        var distance = MathF.Sqrt(dx * dx + dy * dy);
+        if (distance > LineOfFireDistance)
+            return false;
+
+        var directionLength = MathF.Sqrt(directionX * directionX + directionY * directionY);
+        if (directionLength == 0)
+            return false;
+        var ux = directionX / directionLength;
+        var uy = directionY / directionLength;
+        var along = dx * ux + dy * uy;
+        if (along < 0)
+            return false;
+        var side = dx * uy - dy * ux;
+        if (MathF.Abs(side) >= ShotRadius)
+            return false;
+
+        var sideDistance = ShotRadius + 0.05f;
+        var sideX = uy;
+        var sideY = -ux;
+        var candidates = new[]
+        {
+            (X: playerX + ux * along + sideX * sideDistance, Y: playerY + uy * along + sideY * sideDistance),
+            (X: playerX + ux * along - sideX * sideDistance, Y: playerY + uy * along - sideY * sideDistance),
+        };
+        var candidate = candidates
+            .Where(p => map.IsFloor((int)MathF.Floor(p.X), (int)MathF.Floor(p.Y)))
+            .Where(p => players.All(q => Dist(p.X, p.Y, q.X, q.Y) >= MinimumPlayerDistance))
+            .OrderBy(p => Dist(X, Y, p.X, p.Y))
+            .Select(p => ((float X, float Y)?)p)
+            .FirstOrDefault();
+        if (candidate is null)
+            return false;
+
+        (X, Y) = candidate.Value;
         return true;
     }
 

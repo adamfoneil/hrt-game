@@ -34,19 +34,20 @@ public class HostageTests
     }
 
     [Fact]
-    public void Player_movement_stops_at_hostage_but_can_move_away()
+    public void Hostage_yields_ahead_of_player_moving_toward_it()
     {
         var map = new TileMap(10, 10);
         for (var y = 0; y < map.Height; y++)
             for (var x = 0; x < map.Width; x++)
                 map[x, y] = Tile.Floor;
-        var player = new Player(2, 2);
-        var hostages = new[] { (X: 4f, Y: 2f) };
+        var h = new Hostage(2.8f, 2f);
 
-        player.Move(map, 4, 0, hostages);
-        Assert.Equal(4f - Hostage.MinimumPlayerDistance, player.X, 5);
-        player.Move(map, -1, 0, hostages);
-        Assert.Equal(3f - Hostage.MinimumPlayerDistance, player.X, 5);
+        h.YieldFromPlayer(map, 2, 2, 3, 2);
+
+        Assert.Equal(3f + Hostage.MinimumPlayerDistance, h.X, 5);
+        Assert.Equal(2f, h.Y, 5);
+        h.YieldFromPlayer(map, 3, 2, 2, 2);
+        Assert.Equal(3f + Hostage.MinimumPlayerDistance, h.X, 5);
     }
 
     [Fact]
@@ -70,6 +71,26 @@ public class HostageTests
         var fraction = Hostage.MovementFraction(1, 2, 8, 0, players);
         Assert.Equal((2f - Hostage.MinimumPlayerDistance) / 8f, fraction, 5);
         Assert.Equal(1f, Hostage.MovementFraction(2.5f, 2, -1, 0, players));
+    }
+
+    [Fact]
+    public void Hostage_dodges_shot_when_near_player_but_not_when_far()
+    {
+        var map = new TileMap(10, 10);
+        for (var y = 0; y < map.Height; y++)
+            for (var x = 0; x < map.Width; x++)
+                map[x, y] = Tile.Floor;
+        var close = new Hostage(2.5f, 2f);
+        var players = new[] { (X: 2f, Y: 2f) };
+            Assert.True(close.TryRescue(2f, 2f));
+
+        Assert.True(close.DodgeLineOfFire(map, 2, 2, 1, 0, players));
+        Assert.True(MathF.Abs(close.Y - 2f) > 0.35f);
+
+        var far = new Hostage(3, 2);
+        Assert.False(far.DodgeLineOfFire(map, 2, 2, 1, 0, players));
+        Assert.Equal(3f, far.X);
+        Assert.Equal(2f, far.Y);
     }
 
     [Fact]

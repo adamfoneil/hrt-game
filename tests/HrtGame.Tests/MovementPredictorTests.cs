@@ -48,7 +48,7 @@ public class MovementPredictorTests
     }
 
     [Fact]
-    public void Prediction_and_replay_respect_hostage_spacing()
+    public void Prediction_and_replay_do_not_block_on_hostages()
     {
         var map = new TileMap(10, 10);
         for (var y = 0; y < map.Height; y++)
@@ -56,13 +56,12 @@ public class MovementPredictorTests
                 map[x, y] = Tile.Floor;
         var predictor = new MovementPredictor(new PlayerStealthOptions());
         predictor.Reset(map, 2, 2);
-        var hostages = new[] { (X: 3f, Y: 2f) };
         var input = new PlayerInput(1, 0, 4, 2, false, InputCommands.None);
         for (var i = 0; i < 30; i++)
-            predictor.Record(input, hostages);
+            predictor.Record(input);
 
-        Assert.Equal(3f - Hostage.MinimumPlayerDistance, predictor.X, 5);
-        predictor.Reconcile(2, 2, 0, hostages);
-        Assert.Equal(3f - Hostage.MinimumPlayerDistance, predictor.X, 5);
+        Assert.True(predictor.X > 3.5f);
+        predictor.Reconcile(2, 2, 0);
+        Assert.True(predictor.X > 3.5f);
     }
 }

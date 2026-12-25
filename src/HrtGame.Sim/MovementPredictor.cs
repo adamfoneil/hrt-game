@@ -5,8 +5,7 @@ namespace HrtGame.Sim;
 /// <summary>The one movement rule, shared by the authoritative simulation and the client's prediction so they cannot drift apart.</summary>
 public static class PlayerMovement
 {
-    public static void Apply(Player body, TileMap map, PlayerStealthOptions options, float moveX, float moveY, bool stealth, float delta,
-        IReadOnlyList<(float X, float Y)>? hostages = null)
+    public static void Apply(Player body, TileMap map, PlayerStealthOptions options, float moveX, float moveY, bool stealth, float delta)
     {
         if (moveX == 0 && moveY == 0)
             return;
@@ -16,7 +15,7 @@ public static class PlayerMovement
         // Split large steps so a slow tick cannot tunnel through a wall.
         var steps = Math.Max(1, (int)MathF.Ceiling(step / 0.25f));
         for (var i = 0; i < steps; i++)
-            body.Move(map, moveX * step / steps, moveY * step / steps, hostages);
+            body.Move(map, moveX * step / steps, moveY * step / steps);
     }
 }
 
@@ -60,12 +59,12 @@ public sealed class MovementPredictor
     public void Clear() => _map = null;
 
     /// <summary>Applies one tick of input locally and returns the sequence number to send with it.</summary>
-    public uint Record(PlayerInput input, IReadOnlyList<(float X, float Y)>? hostages = null)
+    public uint Record(PlayerInput input)
     {
         var seq = _nextSeq++;
         _prevX = X;
         _prevY = Y;
-        PlayerMovement.Apply(_body, _map!, _options, input.MoveX, input.MoveY, input.Stealth, GameSimulation.TickSeconds, hostages);
+        PlayerMovement.Apply(_body, _map!, _options, input.MoveX, input.MoveY, input.Stealth, GameSimulation.TickSeconds);
         _pending.Add((seq, input.MoveX, input.MoveY, input.Stealth));
         if (_pending.Count > MaxPending)
             _pending.RemoveAt(0);
@@ -73,7 +72,7 @@ public sealed class MovementPredictor
     }
 
     /// <summary>Rebases on the host's position after it applied inputs up to <paramref name="ackSeq"/>.</summary>
-    public void Reconcile(float serverX, float serverY, uint ackSeq, IReadOnlyList<(float X, float Y)>? hostages = null)
+    public void Reconcile(float serverX, float serverY, uint ackSeq)
     {
         var oldX = X;
         var oldY = Y;
@@ -85,7 +84,7 @@ public sealed class MovementPredictor
         {
             _prevX = X;
             _prevY = Y;
-            PlayerMovement.Apply(_body, _map!, _options, p.MoveX, p.MoveY, p.Stealth, GameSimulation.TickSeconds, hostages);
+            PlayerMovement.Apply(_body, _map!, _options, p.MoveX, p.MoveY, p.Stealth, GameSimulation.TickSeconds);
         }
 
         _errX += oldX - X;
