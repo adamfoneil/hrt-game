@@ -23,7 +23,7 @@ public class MazeGeneratorTests
         // With a 2-tile minimum every floor tile must belong to a 2x2 block of floor.
         for (var seed = 0; seed < 50; seed++)
         {
-            var map = MazeGenerator.Generate(seed);
+            var map = MazeGenerator.Generate(seed, new MazeOptions { ClippedAreaCount = 0 });
             Assert.True(map.IsFullyConnected(), $"seed {seed}");
             for (var y = 0; y < map.Height; y++)
                 for (var x = 0; x < map.Width; x++)
@@ -38,6 +38,33 @@ public class MazeGeneratorTests
                     Assert.True(inBlock, $"narrow passage at {x},{y} seed {seed}");
                 }
         }
+    }
+
+    [Theory]
+    [InlineData(0.15)]
+    [InlineData(0.05)]
+    public void Clipped_parallelograms_open_wall_tiles_without_breaking_connectivity_or_area_limit(double fraction)
+    {
+        var options = new MazeOptions { MaxClippedAreaFraction = fraction };
+        for (var seed = 0; seed < 50; seed++)
+        {
+            var original = MazeGenerator.Generate(seed, options with { ClippedAreaCount = 0 });
+            var clipped = MazeGenerator.Generate(seed, options);
+
+            var removedWalls = clipped.FloorCount - original.FloorCount;
+            Assert.True(removedWalls > 0, $"seed {seed}");
+            Assert.True(removedWalls <= (int)(clipped.Width * clipped.Height * fraction), $"seed {seed}");
+            Assert.True(clipped.IsFullyConnected(), $"seed {seed}");
+            Assert.Equal(Flatten(clipped), Flatten(MazeGenerator.Generate(seed, options)));
+        }
+    }
+
+    [Fact]
+    public void Clipping_defaults_to_fifteen_percent_and_rejects_larger_limits()
+    {
+        Assert.Equal(0.15, new MazeOptions().MaxClippedAreaFraction);
+        Assert.Throws<ArgumentException>(() =>
+            MazeGenerator.Generate(1, new MazeOptions { MaxClippedAreaFraction = 0.151 }));
     }
 
     [Fact]
@@ -98,7 +125,7 @@ public class MazeGeneratorTests
     [Fact]
     public void Corridor_widths_vary()
     {
-        var map = MazeGenerator.Generate(7, new MazeOptions { CellsX = 20, CellsY = 20 });
+        var map = MazeGenerator.Generate(7, new MazeOptions { CellsX = 20, CellsY = 20, ClippedAreaCount = 0 });
         var widths = new HashSet<int>();
         for (var y = 0; y < map.Height; y++)
         {
