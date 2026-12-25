@@ -19,6 +19,12 @@ public sealed record MazeOptions
     /// openings and ~77 closed walls, so 0.35 adds roughly 27 extra openings (~28% more).
     /// </summary>
     public double LoopChance { get; init; } = 0.35;
+
+    /// <summary>Number of randomly placed parallelogram regions to clip from the maze.</summary>
+    public int ClippedAreaCount { get; init; } = 3;
+
+    /// <summary>Maximum fraction of map tiles that clipping may open (up to 25%).</summary>
+    public double MaxClippedAreaFraction { get; init; } = 0.25;
 }
 
 /// <summary>
@@ -89,6 +95,7 @@ public static class MazeGenerator
                     Connect(map, rng, options.MinCorridorWidth, colX, rowY, colW, rowH, cx, cy, cx, cy + 1);
             }
 
+        ClipParallelograms(map, rng, options.ClippedAreaCount, options.MaxClippedAreaFraction);
         return map;
     }
 
@@ -100,7 +107,83 @@ public static class MazeGenerator
             throw new ArgumentException("Maze must have at least one cell in each direction.");
         if (o.MinCorridorWidth < 1 || o.MaxCorridorWidth < o.MinCorridorWidth)
             throw new ArgumentException("Invalid corridor width range.");
+        if (o.ClippedAreaCount < 0 || !(o.MaxClippedAreaFraction >= 0 && o.MaxClippedAreaFraction <= 0.25))
+            throw new ArgumentException("Invalid maze clipping options.");
     }
+
+    private static void ClipParallelograms(TileMap map, Random rng, int areaCount, double maxAreaFraction)
+    {
+        var maxRemoved = (int)(map.Width * map.Height * maxAreaFraction);
+        if (areaCount == 0 || maxRemoved == 0 || map.Width < 3 || map.Height < 3)
+            return;
+
+        var removed = 0;
+        for (var area = 0; area < areaCount && removed < maxRemoved; area++)
+        {
+            var remainingAreas = areaCount - area;
+            var areaBudget = Math.Max(1, (maxRemoved - removed) / remainingAreas);
+            var areaLimit = removed + areaBudget;
+            var footprintArea = Math.Max(4, areaBudget * 2.5);
+            var aspect = 0.8 + rng.NextDouble() * 0.8;
+            var width = Math.Clamp((int)Math.Sqrt(footprintArea * aspect), 1, map.Width - 2);
+            var height = Math.Clamp((int)(footprintArea / width), 1, map.Height - 2);
+            var centerX = rng.Next(1, map.Width - 1);
+            var centerY = rng.Next(1, map.Height - 1);
+            var angle = rng.NextDouble() * Math.PI;
+            var shear = rng.NextDouble() * 0.8 - 0.4;
+            var cos = Math.Cos(angle);
+            var sin = Math.Sin(angle);
+            var footprint = new bool[map.Width, map.Height];
+            var minX = Math.Max(1, (int)(centerX - width - height));
+            var maxX = Math.Min(map.Width - 2, (int)(centerX + width + height));
+            var minY = Math.Max(1, (int)(centerY - width - height));
+            var maxY = Math.Min(map.Height - 2, (int)(centerY + width + height));
+
+            for (var y = minY; y <= maxY; y++)
+                for (var x = minX; x <= maxX; x++)
+                {
+                    var dx = x - centerX;
+                    var dy = y - centerY;
+                    var localY = -sin * dx + cos * dy;
+                    var localX = cos * dx + sin * dy - shear * localY;
+                    footprint[x, y] = Math.Abs(localX) <= width / 2.0 && Math.Abs(localY) <= height / 2.0;
+                }
+
+            var queued = new bool[map.Width, map.Height];
+            var queue = new Queue<(int X, int Y)>();
+            for (var y = minY; y <= maxY; y++)
+                for (var x = minX; x <= maxX; x++)
+                    if (footprint[x, y] && !map.IsFloor(x, y) && HasFloorNeighbour(map, x, y))
+                    {
+                        queue.Enqueue((x, y));
+                        queued[x, y] = true;
+                    }
+
+            while (queue.Count > 0 && removed < areaLimit)
+            {
+                var (x, y) = queue.Dequeue();
+                if (map.IsFloor(x, y))
+                    continue;
+                map[x, y] = Tile.Floor;
+                removed++;
+
+                foreach (var (dx, dy) in Directions)
+                {
+                    var nx = x + dx;
+                    var ny = y + dy;
+                    if (nx >= minX && nx <= maxX && ny >= minY && ny <= maxY
+                        && footprint[nx, ny] && !queued[nx, ny] && !map.IsFloor(nx, ny))
+                    {
+                        queue.Enqueue((nx, ny));
+                        queued[nx, ny] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool HasFloorNeighbour(TileMap map, int x, int y) =>
+        Directions.Any(direction => map.IsFloor(x + direction.Item1, y + direction.Item2));
 
     public static int[] RandomSizes(Random rng, int count, MazeOptions o)
     {

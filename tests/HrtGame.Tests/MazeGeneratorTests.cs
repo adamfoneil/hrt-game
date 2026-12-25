@@ -23,7 +23,7 @@ public class MazeGeneratorTests
         // With a 2-tile minimum every floor tile must belong to a 2x2 block of floor.
         for (var seed = 0; seed < 50; seed++)
         {
-            var map = MazeGenerator.Generate(seed);
+            var map = MazeGenerator.Generate(seed, new MazeOptions { ClippedAreaCount = 0 });
             Assert.True(map.IsFullyConnected(), $"seed {seed}");
             for (var y = 0; y < map.Height; y++)
                 for (var x = 0; x < map.Width; x++)
@@ -38,6 +38,27 @@ public class MazeGeneratorTests
                     Assert.True(inBlock, $"narrow passage at {x},{y} seed {seed}");
                 }
         }
+    }
+
+    [Fact]
+    public void Clipped_parallelograms_open_wall_tiles_without_breaking_connectivity_or_area_limit()
+    {
+        var options = new MazeOptions();
+        var original = MazeGenerator.Generate(23, options with { ClippedAreaCount = 0 });
+        var clipped = MazeGenerator.Generate(23, options);
+
+        var removedWalls = clipped.FloorCount - original.FloorCount;
+        Assert.True(removedWalls > 0);
+        Assert.True(removedWalls <= (int)(clipped.Width * clipped.Height * options.MaxClippedAreaFraction));
+        Assert.True(clipped.IsFullyConnected());
+        Assert.Equal(Flatten(clipped), Flatten(MazeGenerator.Generate(23, options)));
+    }
+
+    [Fact]
+    public void Clipping_options_reject_area_limits_above_twenty_five_percent()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            MazeGenerator.Generate(1, new MazeOptions { MaxClippedAreaFraction = 0.26 }));
     }
 
     [Fact]
@@ -98,7 +119,7 @@ public class MazeGeneratorTests
     [Fact]
     public void Corridor_widths_vary()
     {
-        var map = MazeGenerator.Generate(7, new MazeOptions { CellsX = 20, CellsY = 20 });
+        var map = MazeGenerator.Generate(7, new MazeOptions { CellsX = 20, CellsY = 20, ClippedAreaCount = 0 });
         var widths = new HashSet<int>();
         for (var y = 0; y < map.Height; y++)
         {
