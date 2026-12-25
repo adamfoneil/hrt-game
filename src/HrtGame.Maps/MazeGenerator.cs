@@ -24,7 +24,7 @@ public sealed record MazeOptions
     public int ClippedAreaCount { get; init; } = 3;
 
     /// <summary>Maximum fraction of map tiles that clipping may open (up to 25%).</summary>
-    public double MaxClippedAreaFraction { get; init; } = 0.25;
+    public double MaxClippedAreaFraction { get; init; } = 0.15;
 }
 
 /// <summary>
