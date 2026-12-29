@@ -799,6 +799,7 @@ public sealed class GameSimulation
         {
             EventLog.Write(Time, $"Guard killed by player {p.Id}", guard.X, guard.Y);
             guard.Kill();
+            _events.Add(new GuardKilled(_enemies.IndexOf(guard)));
             if (Mode != GameMode.Firefight)
             {
                 // Serial queue: each respawn waits a fresh 4-10s after the previous scheduled one.

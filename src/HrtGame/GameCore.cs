@@ -74,9 +74,13 @@ internal partial class GameCore : Game
 
     private AudioClip _playerShot = null!;
     private AudioClip _guardShot = null!;
-    private AudioClip _powerupSound = null!;
     private AudioClip _acquireSound = null!;
-    private AudioClip _alertAlarm = null!;
+    private AudioClip[] _alertSounds = Array.Empty<AudioClip>();
+    private AudioClip[] _powerupSounds = Array.Empty<AudioClip>();
+    private AudioClip _enemyDied = null!;
+    private AudioClip _enemySpawned = null!;
+    private AudioClip _levelExit = null!;
+    private readonly Random _sfxRng = new();
     private AudioClip _escapeAlarm = null!;
     private AudioClip _successSound = null!;
     private AudioClip _pingSound = null!;
@@ -176,14 +180,26 @@ internal partial class GameCore : Game
         _playerShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "weapon", "rifle1-burst.wav"))!;
         _guardShot = content.Load<AudioClip>(Path.Combine(AppContext.BaseDirectory, "assets", "weapon", "rifle2-burst.wav"))!;
         _runSteps = LoadSteps(content, "run").Take(2).ToArray();
-        _powerupSound = LoadAsset(content, "powerup.wav");
+        _powerupSounds = LoadAssets(content, "powerup-activated-01.wav", "powerup-activated-02.wav", "powerup-activated-03.wav");
+        _alertSounds = LoadAssets(content, "enemy-alert-01.wav", "enemy-alert-02.wav");
+        _enemyDied = LoadAsset(content, "enemy-died.wav");
+        _enemySpawned = LoadAsset(content, "enemy-spawned.wav");
+        _levelExit = LoadAsset(content, "level-exit.wav");
         _acquireSound = LoadAsset(content, "acquire.wav");
-        _alertAlarm = LoadAsset(content, "alarm1.wav");
         _escapeAlarm = LoadAsset(content, "alarm2.wav");
         _successSound = LoadAsset(content, "success.wav");
         _pingSound = LoadAsset(content, "ping1.wav");
         _walkSteps = LoadSteps(content, "walk");
         ResetView();
+    }
+
+    private static AudioClip[] LoadAssets(IContentProvider content, params string[] files) =>
+        files.Select(f => LoadAsset(content, f)).ToArray();
+
+    private void PlayRandom(AudioClip[] clips)
+    {
+        if (clips.Length > 0)
+            PlayShot(clips[_sfxRng.Next(clips.Length)]);
     }
 
     private static AudioClip LoadAsset(IContentProvider content, string file) =>
@@ -551,7 +567,10 @@ internal partial class GameCore : Game
                     guardHeard = true;
                     break;
                 case EnemyEngaged:
-                    PlayShot(_alertAlarm);
+                    PlayRandom(_alertSounds);
+                    break;
+                case GuardKilled:
+                    PlayShot(_enemyDied);
                     break;
                 case HostageRescued:
                     PlayShot(_acquireSound);
@@ -560,10 +579,12 @@ internal partial class GameCore : Game
                     PlayShot(_escapeAlarm);
                     break;
                 case HostageAtExit:
-                    PlayShot(_successSound);
+                    // The last hostage ends the round; level-exit plays instead of the per-hostage sound.
+                    if (!_events.Any(e => e is RoundEnded { Won: true }))
+                        PlayShot(_successSound);
                     break;
                 case PowerupCollected:
-                    PlayShot(_powerupSound);
+                    PlayRandom(_powerupSounds);
                     break;
                 case PingFired:
                     PlayShot(_pingSound);
@@ -576,8 +597,11 @@ internal partial class GameCore : Game
                     break;
                 case GuardsRespawned:
                     _guardAlertUntil = _clock + 3f;
+                    PlayShot(_enemySpawned);
                     break;
                 case RoundEnded r:
+                    if (r.Won)
+                        PlayShot(_levelExit);
                     _lastWon = r.Won;
                     _friendlyFire = r.FriendlyFire;
                     _addHostage = !_firefightMode;

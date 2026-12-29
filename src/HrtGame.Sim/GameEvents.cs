@@ -14,6 +14,7 @@ namespace HrtGame.Sim;
 [JsonDerivedType(typeof(PingFired), nameof(PingFired))]
 [JsonDerivedType(typeof(DroneDestroyed), nameof(DroneDestroyed))]
 [JsonDerivedType(typeof(GuardsRespawned), nameof(GuardsRespawned))]
+[JsonDerivedType(typeof(GuardKilled), nameof(GuardKilled))]
 [JsonDerivedType(typeof(RoundEnded), nameof(RoundEnded))]
 [JsonDerivedType(typeof(PlayerJoined), nameof(PlayerJoined))]
 [JsonDerivedType(typeof(PlayerLeft), nameof(PlayerLeft))]
@@ -38,6 +39,8 @@ public sealed record PingFired(int PlayerId) : GameEvent;
 public sealed record DroneDestroyed(int PlayerId, float X, float Y) : GameEvent;
 
 public sealed record GuardsRespawned : GameEvent;
+
+public sealed record GuardKilled(int EnemyId) : GameEvent;
 
 public sealed record RoundEnded(bool Won, bool FriendlyFire) : GameEvent;
 
