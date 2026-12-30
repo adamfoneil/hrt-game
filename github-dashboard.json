@@ -8,5 +8,11 @@
       "LinkType": "Unspecified"
     }
   ],
-  "ExternalLinks": []
+  "ExternalLinks": [
+    {
+      "Text": "Droplet",
+      "Href": "https://cloud.digitalocean.com/droplets/633113613?i=1f7f6b",
+      "LinkType": "Production"
+    }
+  ]
 }
