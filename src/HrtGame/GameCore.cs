@@ -59,6 +59,11 @@ internal partial class GameCore : Game
     private static readonly Color AlertColor = new(255, 220, 0);
 
     private static readonly Color PingColor = new(255, 0, 255);
+    private static readonly Color TrapPingColor = new(255, 30, 30);
+    private const float TrapRingSpeed = 8f; // tiles per second; slow enough to span the warning sound
+    private const float TrapRingMaxRadius = 30f; // tiles
+    private Vector2? _trapRingAt;
+    private float _trapRingStart;
     private static readonly Color PingMeterColor = new(255, 0, 255, 110);
 
     private static readonly Color PowerupColor = new(255, 190, 0);
@@ -605,8 +610,13 @@ internal partial class GameCore : Game
                 case PowerupActivated:
                     PlayRandom(_powerupSounds);
                     break;
-                case TrapTriggered:
+                case TrapTriggered t:
                     PlayShot(_trapSound);
+                    if (t.PlayerId == _ps.Id)
+                    {
+                        _trapRingAt = new Vector2(_ps.X, _ps.Y);
+                        _trapRingStart = _clock;
+                    }
                     break;
                 case PingFired:
                     PlayShot(_pingSound);
@@ -754,6 +764,15 @@ internal partial class GameCore : Game
 
         if (_pingRadius >= 0)
             DrawRing(context, px, py, _pingRadius * TileSize, PingColor);
+
+        if (_trapRingAt is { } trapAt)
+        {
+            var trapRadius = (_clock - _trapRingStart) * TrapRingSpeed;
+            if (trapRadius > TrapRingMaxRadius)
+                _trapRingAt = null;
+            else
+                DrawRing(context, trapAt.X * TileSize - cam.X, trapAt.Y * TileSize - cam.Y, trapRadius * TileSize, TrapPingColor);
+        }
 
         for (var i = 0; i < _hostages.Count; i++)
         {
