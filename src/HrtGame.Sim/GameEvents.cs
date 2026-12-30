@@ -13,6 +13,7 @@ namespace HrtGame.Sim;
 [JsonDerivedType(typeof(HostageAtExit), nameof(HostageAtExit))]
 [JsonDerivedType(typeof(PowerupCollected), nameof(PowerupCollected))]
 [JsonDerivedType(typeof(PowerupActivated), nameof(PowerupActivated))]
+[JsonDerivedType(typeof(TrapTriggered), nameof(TrapTriggered))]
 [JsonDerivedType(typeof(PlayerHit), nameof(PlayerHit))]
 [JsonDerivedType(typeof(PingFired), nameof(PingFired))]
 [JsonDerivedType(typeof(DroneDestroyed), nameof(DroneDestroyed))]
@@ -40,6 +41,8 @@ public sealed record HostageAtExit(int HostageId) : GameEvent;
 public sealed record PowerupCollected(int PlayerId) : GameEvent;
 
 public sealed record PowerupActivated(int PlayerId) : GameEvent;
+
+public sealed record TrapTriggered(int PlayerId) : GameEvent;
 
 public sealed record PlayerHit(int PlayerId) : GameEvent;
 

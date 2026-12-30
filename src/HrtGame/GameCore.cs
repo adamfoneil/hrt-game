@@ -88,6 +88,7 @@ internal partial class GameCore : Game
     private AudioClip _escapeAlarm = null!;
     private AudioClip _successSound = null!;
     private AudioClip _pingSound = null!;
+    private AudioClip _trapSound = null!;
     private AudioClip[] _runSteps = Array.Empty<AudioClip>();
     private AudioClip[] _walkSteps = Array.Empty<AudioClip>();
     private readonly Random _stepRng = new();
@@ -197,6 +198,7 @@ internal partial class GameCore : Game
         _escapeAlarm = LoadAsset(content, "alarm2.wav");
         _successSound = LoadAsset(content, "success.wav");
         _pingSound = LoadAsset(content, "ping1.wav");
+        _trapSound = LoadAsset(content, "enemy-ping.wav");
         _walkSteps = LoadSteps(content, "walk");
         ResetView();
     }
@@ -602,6 +604,9 @@ internal partial class GameCore : Game
                     break;
                 case PowerupActivated:
                     PlayRandom(_powerupSounds);
+                    break;
+                case TrapTriggered:
+                    PlayShot(_trapSound);
                     break;
                 case PingFired:
                     PlayShot(_pingSound);

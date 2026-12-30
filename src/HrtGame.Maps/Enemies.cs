@@ -231,6 +231,25 @@ public sealed class Enemy
         }
     }
 
+    /// <summary>
+    /// Sends the guard towards (px, py), stopping once it is within <paramref name="minDistance"/> tiles,
+    /// after which it searches and returns to patrol as usual. Engaged guards already know where the player is.
+    /// </summary>
+    public void AdvanceToward(TileMap map, float px, float py, float minDistance)
+    {
+        if (IsDead || State == EnemyState.Engaging)
+            return;
+        var path = Pathfinder.FindPath(map, (int)X, (int)Y, (int)px, (int)py);
+        var keep = path.TakeWhile(p => (p.X - px) * (p.X - px) + (p.Y - py) * (p.Y - py) >= minDistance * minDistance).ToList();
+        if (keep.Count == 0)
+            return;
+        State = EnemyState.Suspicious;
+        LastKnown = (px, py);
+        _searchTimer = 0;
+        _path.Clear();
+        _path.AddRange(keep);
+    }
+
     /// <summary>A player shot struck a wall at (ix, iy). A guard close enough turns alert and returns fire after a random delay.</summary>
     public void ReactToShot(float ix, float iy, float px, float py, EnemyOptions o)
     {

@@ -82,7 +82,13 @@ public sealed class GameSimulation
 
     private const float DroneRevealSeconds = 4f;
     private const float DroneSpeedMultiplier = 2f;
-    private const float DroneEvasionMultiplier = 1.25f; // guards need 25% longer to shoot it down
+    private const float DroneEvasionMultiplier = 2.5f; // guards need 2.5x as long to shoot it down (half the hit rate of the previous 1.25x)
+
+    private const float TrapChance = 0.18f;
+    private const float TrapSoundSeconds = 3.65f; // length of enemy-ping.wav
+    private const float TrapPauseSeconds = 2f; // silence after the warning before guards advance
+    private const float TrapMinGuardDistance = 5f; // tiles
+    private readonly List<(float At, float X, float Y)> _pendingTraps = new();
 
     private const float FireInterval = 0.25f;
     private const float TargetLifetime = 4f;
@@ -240,6 +246,7 @@ public sealed class GameSimulation
         _hostages = csar ? HostageSystem.Place(Map, seed, HostageTotal, (int)p.X, (int)p.Y) : Array.Empty<Hostage>();
         _enemies.Clear();
         _pendingSpawns.Clear();
+        _pendingTraps.Clear();
         _exitedHostages.Clear();
         if (Mode != GameMode.Range)
             _enemies.AddRange(EnemySystem.Spawn(Map, seed, EnemyOptions, p.X, p.Y, ExtraEnemies));
@@ -384,6 +391,15 @@ public sealed class GameSimulation
                 _events.Add(new GuardFired(i, _enemies[i].X, _enemies[i].Y));
         foreach (var p in living)
             UpdateDrone(p, delta);
+        for (var i = _pendingTraps.Count - 1; i >= 0; i--)
+        {
+            var trap = _pendingTraps[i];
+            if (Time < trap.At)
+                continue;
+            _pendingTraps.RemoveAt(i);
+            foreach (var enemy in _enemies)
+                enemy.AdvanceToward(Map, trap.X, trap.Y, TrapMinGuardDistance);
+        }
         foreach (var p in hit)
         {
             EventLog.Write(Time, $"Player {p.Id} killed by guard", p.X, p.Y);
@@ -683,7 +699,17 @@ public sealed class GameSimulation
         var px = (int)MathF.Floor(p.X);
         var py = (int)MathF.Floor(p.Y);
         var pickup = _powerups.FirstOrDefault(x => x.X == px && x.Y == py);
-        if (pickup is null || !PowerupSystem.TryBank(p.Slots, pickup.Kind))
+        if (pickup is null || !p.Slots.Contains(null))
+            return;
+        if (_combatRng.NextDouble() < TrapChance)
+        {
+            _powerups = _powerups.Where(x => x != pickup).ToList();
+            _pendingTraps.Add((Time + TrapSoundSeconds + TrapPauseSeconds, p.X, p.Y));
+            _events.Add(new TrapTriggered(p.Id));
+            EventLog.Write(Time, $"Player {p.Id} triggered a trap powerup", p.X, p.Y);
+            return;
+        }
+        if (!PowerupSystem.TryBank(p.Slots, pickup.Kind))
             return;
         _powerups = _powerups.Where(x => x != pickup).ToList();
         _events.Add(new PowerupCollected(p.Id));
