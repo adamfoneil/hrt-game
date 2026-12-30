@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds an unsigned HrtGame.app and zips it. Usage: installer/build-mac.sh [version]
-# Chroma only bundles x64 macOS natives, so this targets osx-x64 (Apple Silicon runs it via Rosetta 2).
+# Chroma (>= 0.63) only bundles ARM64 macOS natives, so this targets osx-arm64 (Apple Silicon only).
 set -euo pipefail
 
 VERSION="${1:-0.1.0}"
@@ -12,7 +12,7 @@ OUT="$ROOT/artifacts/installer/HrtGame-mac-$VERSION.zip"
 rm -rf "$PUBLISH" "$ROOT/artifacts/mac"
 mkdir -p "$ROOT/artifacts/installer"
 
-dotnet publish "$ROOT/src/HrtGame" -c Release -r osx-x64 --self-contained -o "$PUBLISH"
+dotnet publish "$ROOT/src/HrtGame" -c Release -r osx-arm64 --self-contained -o "$PUBLISH"
 
 mkdir -p "$APP/Contents/MacOS"
 cp -R "$PUBLISH"/. "$APP/Contents/MacOS/"
