@@ -16,7 +16,7 @@ public sealed class GameServerService(IOptions<ServerOptions> options, ILogger<G
     {
         // Hand the thread back so host startup isn't blocked by the loop below.
         await Task.Yield();
-        var sim = new GameSimulation(new GameConfig(Random.Shared.Next(), new MazeOptions(), _options.Mode, Difficulty.Normal, 1, 0, 0, 8f));
+        var sim = new GameSimulation(new GameConfig(Random.Shared.Next(), new MazeOptions { CellsX = _options.CellsX, CellsY = _options.CellsY }, _options.Mode, Difficulty.Normal, 1, 0, 0, 8f));
         using var server = new NetServer(new GameHost(sim), _options.Port)
         {
             Log = message => logger.LogInformation("{Message}", message)

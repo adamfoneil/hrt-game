@@ -3,10 +3,10 @@ namespace HrtGame.Maps;
 public sealed record MazeOptions
 {
     /// <summary>Number of maze cells horizontally.</summary>
-    public int CellsX { get; init; } = 12;
+    public int CellsX { get; init; } = 20;
 
     /// <summary>Number of maze cells vertically.</summary>
-    public int CellsY { get; init; } = 8;
+    public int CellsY { get; init; } = 14;
 
     /// <summary>Smallest cell/corridor/door width in tiles (default 2: no passage is narrower).</summary>
     public int MinCorridorWidth { get; init; } = 2;
