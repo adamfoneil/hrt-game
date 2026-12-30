@@ -79,6 +79,8 @@ internal partial class GameCore : Game
     private AudioClip[] _powerupSounds = Array.Empty<AudioClip>();
     private AudioClip[] _spawnSounds = Array.Empty<AudioClip>();
     private AudioClip _enemyDied = null!;
+    private AudioClip _playerHit = null!;
+    private AudioClip[] _hostageDiedSounds = Array.Empty<AudioClip>();
     private const float GuardDeathDelaySeconds = 0f;
     private readonly List<float> _deathSoundsAt = new();
     private AudioClip _levelExit = null!;
@@ -186,6 +188,10 @@ internal partial class GameCore : Game
         _alertSounds = LoadAssets(content, "enemy-alert-01.wav", "enemy-alert-02.wav");
         _spawnSounds = LoadAssets(content, "enemy-spawned-01.wav", "enemy-spawned-02.wav");
         _enemyDied = LoadAsset(content, "enemy-died-01.wav");
+        _playerHit = LoadAsset(content, "player-hit.wav");
+        _hostageDiedSounds = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "assets"), "hostage-died*.wav")
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .Select(f => content.Load<AudioClip>(f)!).ToArray();
         _levelExit = LoadAsset(content, "level-exit.wav");
         _acquireSound = LoadAsset(content, "acquire.wav");
         _escapeAlarm = LoadAsset(content, "alarm2.wav");
@@ -580,6 +586,9 @@ internal partial class GameCore : Game
                 case HostageCaptured:
                     PlayShot(_escapeAlarm);
                     break;
+                case HostageKilled:
+                    PlayRandom(_hostageDiedSounds);
+                    break;
                 case HostageAtExit:
                     // The last hostage ends the round; level-exit plays instead of the per-hostage sound.
                     if (!_events.Any(e => e is RoundEnded { Won: true }))
@@ -587,6 +596,9 @@ internal partial class GameCore : Game
                     break;
                 case PowerupCollected:
                     PlayShot(_powerupSounds[^1]);
+                    break;
+                case PlayerHit:
+                    PlayShot(_playerHit);
                     break;
                 case PowerupActivated:
                     PlayRandom(_powerupSounds);

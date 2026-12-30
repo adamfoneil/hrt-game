@@ -388,6 +388,7 @@ public sealed class GameSimulation
         {
             EventLog.Write(Time, $"Player {p.Id} killed by guard", p.X, p.Y);
             p.IsDead = true;
+            _events.Add(new PlayerHit(p.Id));
         }
         if (_players.All(q => q.IsDead))
         {
@@ -793,6 +794,7 @@ public sealed class GameSimulation
         if (shotHostage is not null)
         {
             EventLog.Write(Time, $"Hostage shot by player {p.Id} - mission failed", shotHostage.X, shotHostage.Y);
+            _events.Add(new HostageKilled(_hostages.ToList().IndexOf(shotHostage)));
             EndRound(false, true);
             return;
         }
