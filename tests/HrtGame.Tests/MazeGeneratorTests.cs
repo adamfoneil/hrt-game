@@ -60,9 +60,9 @@ public class MazeGeneratorTests
     }
 
     [Fact]
-    public void Clipping_defaults_to_fifteen_percent_and_rejects_larger_limits()
+    public void     Clipping_defaults_to_ten_percent_and_rejects_limits_above_fifteen_percent()
     {
-        Assert.Equal(0.15, new MazeOptions().MaxClippedAreaFraction);
+            Assert.Equal(0.10, new MazeOptions().MaxClippedAreaFraction);
         Assert.Throws<ArgumentException>(() =>
             MazeGenerator.Generate(1, new MazeOptions { MaxClippedAreaFraction = 0.151 }));
     }
