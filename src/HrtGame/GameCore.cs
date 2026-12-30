@@ -77,8 +77,10 @@ internal partial class GameCore : Game
     private AudioClip _acquireSound = null!;
     private AudioClip[] _alertSounds = Array.Empty<AudioClip>();
     private AudioClip[] _powerupSounds = Array.Empty<AudioClip>();
+    private AudioClip[] _spawnSounds = Array.Empty<AudioClip>();
     private AudioClip _enemyDied = null!;
-    private AudioClip _enemySpawned = null!;
+    private const float GuardDeathDelaySeconds = 0f;
+    private readonly List<float> _deathSoundsAt = new();
     private AudioClip _levelExit = null!;
     private readonly Random _sfxRng = new();
     private AudioClip _escapeAlarm = null!;
@@ -182,8 +184,8 @@ internal partial class GameCore : Game
         _runSteps = LoadSteps(content, "run").Take(2).ToArray();
         _powerupSounds = LoadAssets(content, "powerup-activated-01.wav", "powerup-activated-02.wav", "powerup-activated-03.wav");
         _alertSounds = LoadAssets(content, "enemy-alert-01.wav", "enemy-alert-02.wav");
-        _enemyDied = LoadAsset(content, "enemy-died.wav");
-        _enemySpawned = LoadAsset(content, "enemy-spawned.wav");
+        _spawnSounds = LoadAssets(content, "enemy-spawned-01.wav", "enemy-spawned-02.wav");
+        _enemyDied = LoadAsset(content, "enemy-died-01.wav");
         _levelExit = LoadAsset(content, "level-exit.wav");
         _acquireSound = LoadAsset(content, "acquire.wav");
         _escapeAlarm = LoadAsset(content, "alarm2.wav");
@@ -570,7 +572,7 @@ internal partial class GameCore : Game
                     PlayRandom(_alertSounds);
                     break;
                 case GuardKilled:
-                    PlayShot(_enemyDied);
+                    _deathSoundsAt.Add(_clock + GuardDeathDelaySeconds);
                     break;
                 case HostageRescued:
                     PlayShot(_acquireSound);
@@ -597,7 +599,7 @@ internal partial class GameCore : Game
                     break;
                 case GuardsRespawned:
                     _guardAlertUntil = _clock + 3f;
-                    PlayShot(_enemySpawned);
+                    PlayRandom(_spawnSounds);
                     break;
                 case RoundEnded r:
                     if (r.Won)
@@ -612,6 +614,9 @@ internal partial class GameCore : Game
         }
         if (guardHeard)
             PlayShot(_guardShot);
+        // Let the shot be heard before the death sound plays.
+        if (_deathSoundsAt.RemoveAll(t => t <= _clock) > 0)
+            PlayShot(_enemyDied);
     }
 
 
