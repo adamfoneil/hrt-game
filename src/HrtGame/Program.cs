@@ -4,6 +4,9 @@ using HrtGame.Maps;
 // Usage: HrtGame [seed] [cellsX] [cellsY] [visionRadius]
 // seed: integer for a reproducible first map; cellsX/cellsY: maze size in cells (default 20x14);
 // visionRadius: fog-of-war sight radius in tiles (default 5).
+// --smoke (anywhere in args): render a few frames, print "SMOKE OK" and exit; used by CI.
+var smoke = args.Contains("--smoke");
+args = args.Where(a => a != "--smoke").ToArray();
 int? seed = args.Length > 0 && int.TryParse(args[0], out var s) ? s : null;
 var options = new MazeOptions
 {
@@ -14,7 +17,7 @@ var vision = args.Length > 3 && float.TryParse(args[3], System.Globalization.Cul
 
 try
 {
-    RunGame(seed, options, vision);
+    RunGame(seed, options, vision, smoke);
 }
 catch (Exception ex)
 {
@@ -26,9 +29,9 @@ catch (Exception ex)
     Environment.Exit(1);
 }
 
-static void RunGame(int? seed, MazeOptions options, float vision)
+static void RunGame(int? seed, MazeOptions options, float vision, bool smoke)
 {
-    using var game = new GameCore(seed, options, vision);
+    using var game = new GameCore(seed, options, vision) { SmokeTest = smoke };
     game.Run();
     game.Shutdown();
 }

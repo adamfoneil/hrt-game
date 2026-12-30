@@ -175,6 +175,12 @@ internal partial class GameCore : Game
     private FogOfWar _fog = null!; // client-side visibility and explored memory, drawn from the player's position
     private readonly float _visionRadius;
     private readonly MazeOptions _options;
+    private int _smokeFramesLeft = -1; // >= 0 in --smoke mode: quit after this many drawn frames
+
+    public bool SmokeTest
+    {
+        init => _smokeFramesLeft = value ? 30 : -1;
+    }
 
     public GameCore(int? seed, MazeOptions options, float visionRadius)
     {
@@ -695,6 +701,15 @@ internal partial class GameCore : Game
 
     protected override void Draw(RenderContext context)
     {
+        if (_smokeFramesLeft == 0)
+        {
+            Console.WriteLine("SMOKE OK");
+            Quit();
+            return;
+        }
+        if (_smokeFramesLeft > 0)
+            _smokeFramesLeft--;
+
         context.Clear(0, 0, 0, 255);
         if (_snap is null)
         {
