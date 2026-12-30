@@ -12,6 +12,23 @@ var options = new MazeOptions
 };
 var vision = args.Length > 3 && float.TryParse(args[3], System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : 5f;
 
-using var game = new GameCore(seed, options, vision);
-game.Run();
-game.Shutdown();
+try
+{
+    RunGame(seed, options, vision);
+}
+catch (Exception ex)
+{
+    // Startup failures (e.g. missing native libs) otherwise abort with no message; leave a readable trace.
+    var report = $"{DateTime.Now:O}\n{ex}\n";
+    Console.Error.WriteLine(report);
+    try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "hrtgame-crash.txt"), report); } catch { }
+    try { File.WriteAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "hrtgame-crash.txt"), report); } catch { }
+    Environment.Exit(1);
+}
+
+static void RunGame(int? seed, MazeOptions options, float vision)
+{
+    using var game = new GameCore(seed, options, vision);
+    game.Run();
+    game.Shutdown();
+}
