@@ -586,6 +586,9 @@ internal partial class GameCore : Game
                         PlayShot(_successSound);
                     break;
                 case PowerupCollected:
+                    PlayShot(_powerupSounds[^1]);
+                    break;
+                case PowerupActivated:
                     PlayRandom(_powerupSounds);
                     break;
                 case PingFired:

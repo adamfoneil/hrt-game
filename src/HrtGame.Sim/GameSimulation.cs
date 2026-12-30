@@ -601,6 +601,7 @@ public sealed class GameSimulation
             p.ExitRevealed = true;
         }
         p.Slots[slot] = null;
+        _events.Add(new PowerupActivated(p.Id));
         var other = 1 - slot;
         if (p.Slots[other] is { } moved)
         {
