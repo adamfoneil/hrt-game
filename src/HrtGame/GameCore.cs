@@ -541,12 +541,16 @@ internal partial class GameCore : Game
         }
         Sync();
         _events = _snap.Events;
-        _fog.Update(_ps.X, _ps.Y, _ps.Facing);
+        _fog.Update(_ps.X, _ps.Y, _ps.Facing, TeammateViews());
         _alpha = Math.Clamp(_accumulator / GameSimulation.TickSeconds, 0f, 1f);
 
         UpdateFootsteps(_ps.IsMoving);
         HandleEvents();
     }
+
+    /// <summary>Views of the other living players; their fields of view are shared with the local player.</summary>
+    private IEnumerable<(float X, float Y, float? Facing)> TeammateViews() =>
+        _snap.Players.Where(p => p.Id != _ps.Id && !p.IsDead).Select(p => (p.X, p.Y, (float?)p.Facing));
 
     private void UpdateClient(float delta)
     {
@@ -592,7 +596,7 @@ internal partial class GameCore : Game
         _predictor?.Decay(delta);
         _alpha = Math.Clamp(_sinceSnapshot / GameSimulation.TickSeconds, 0f, 1f);
 
-        _fog.Update(ViewX, ViewY, _ps.Facing);
+        _fog.Update(ViewX, ViewY, _ps.Facing, TeammateViews());
         UpdateFootsteps(_ps.IsMoving);
         HandleEvents();
     }
@@ -776,7 +780,8 @@ internal partial class GameCore : Game
                     context.Line(sx + TileSize, sy, sx + TileSize, sy + TileSize, MemoryLineColor);
             }
 
-        DrawVisible(context, _fog.VisiblePolygon, cam);
+        foreach (var poly in _fog.VisiblePolygons)
+            DrawVisible(context, poly, cam);
 
         // Like hostages, the exit is only drawn while it is in the player's line of sight.
         if (!_firefightMode && (_exitRevealed || _fog.IsVisible(_exit.X, _exit.Y)))

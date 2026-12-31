@@ -27,12 +27,21 @@ public sealed class FogOfWar
     public VisibilityPolygon? VisiblePolygon { get; private set; }
 
     /// <summary>Recomputes visibility from a position in tile units; visible tiles become explored.</summary>
-    public void Update(float originX, float originY, float? facing = null)
+    public void Update(float originX, float originY, float? facing = null, IEnumerable<(float X, float Y, float? Facing)>? teammates = null)
     {
         Array.Clear(_visible);
-        VisiblePolygon = VisibilityPolygon.Compute(_map, originX, originY, Radius, facing);
-        Mark(VisiblePolygon);
+        var polygons = new List<VisibilityPolygon> { VisibilityPolygon.Compute(_map, originX, originY, Radius, facing) };
+        if (teammates is not null)
+            foreach (var (x, y, f) in teammates)
+                polygons.Add(VisibilityPolygon.Compute(_map, x, y, Radius, f));
+        VisiblePolygons = polygons;
+        VisiblePolygon = polygons[0];
+        foreach (var poly in polygons)
+            Mark(poly);
     }
+
+    /// <summary>Visible areas of the player followed by any teammates whose view is shared.</summary>
+    public IReadOnlyList<VisibilityPolygon> VisiblePolygons { get; private set; } = [];
 
     private void Mark(VisibilityPolygon poly)
     {
