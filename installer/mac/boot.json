@@ -1,6 +1,6 @@
 {
-  "natives_in_appdir": false,
-  "skip_checksum_verification": false,
+  "natives_in_appdir": true,
+  "skip_checksum_verification": true,
   "enable_sdlgpu_debug": false,
   "hook_sdl_log": false,
   "sdl_modules": {

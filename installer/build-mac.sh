@@ -17,9 +17,19 @@ dotnet publish "$ROOT/src/HrtGame" -c Release -r osx-arm64 --self-contained -o "
 mkdir -p "$APP/Contents/MacOS"
 cp -R "$PUBLISH"/. "$APP/Contents/MacOS/"
 find "$APP" -name '*.pdb' -delete
-# The app may run from a read-only translocated path (Gatekeeper), so ship boot.json up front and
-# keep Chroma from writing anything (config or extracted natives) inside the bundle.
+# The app may run from a read-only translocated path (Gatekeeper), but Chroma always extracts its
+# natives to <app dir>/Natives and writes boot.json there. So ship both pre-populated:
+# boot.json (with checksum verification skipped, so nothing is rewritten) and the extracted natives.
 cp "$ROOT/installer/mac/boot.json" "$APP/Contents/MacOS/boot.json"
+# Launching once extracts Natives/ (happens in a module initializer, before any window is created).
+# It is expected to fail afterwards on a headless build machine, so ignore the exit code.
+"$APP/Contents/MacOS/HrtGame" --smoke </dev/null >/dev/null 2>&1 || true
+if ! ls "$APP/Contents/MacOS/Natives/"*.dylib >/dev/null 2>&1; then
+  echo "Native libraries were not extracted into the app bundle" >&2
+  exit 1
+fi
+ls "$APP/Contents/MacOS/Natives"
+rm -rf "$APP/Contents/MacOS/Logs" "$HOME/hrtgame-crash.txt" "${TMPDIR:-/tmp}/hrtgame-crash.txt"
 chmod +x "$APP/Contents/MacOS/HrtGame"
 
 # Numeric-only version for the plist (strip any prerelease suffix)
