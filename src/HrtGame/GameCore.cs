@@ -330,12 +330,7 @@ internal partial class GameCore : Game
         }
 
         if (e.KeyCode == KeyCode.F11)
-        {
-            if (Window.IsBorderlessFullScreen)
-                Window.Mode.SetWindowed(960, 640, true);
-            else
-                Window.Mode.SetBorderlessFullScreen();
-        }
+            ToggleFullScreen();
         else if (e.KeyCode == KeyCode.Space || e.KeyCode == KeyCode.R)
             Regenerate();
         else if (e.KeyCode == KeyCode.F1)
@@ -361,6 +356,38 @@ internal partial class GameCore : Game
             _paused = true;
     }
 
+    private Rectangle FullScreenButton => new(8, ViewHeight - 40, 32, 32);
+
+    private void ToggleFullScreen()
+    {
+        if (Window.IsBorderlessFullScreen)
+            Window.Mode.SetWindowed(960, 640, true);
+        else
+            Window.Mode.SetBorderlessFullScreen();
+    }
+
+    private void DrawFullScreenButton(RenderContext context)
+    {
+        var b = FullScreenButton;
+        context.Rectangle(ShapeMode.Fill, b.X, b.Y, b.Width, b.Height, new Color(30, 30, 40, 220));
+        context.Rectangle(ShapeMode.Stroke, b.X, b.Y, b.Width, b.Height, Color.White);
+        // Corner brackets: pointing outward when windowed, inward when fullscreen.
+        const int m = 7, a = 7;
+        var l = b.X + m; var t = b.Y + m; var r = b.Right - m; var bt = b.Bottom - m;
+        if (Window.IsBorderlessFullScreen)
+        {
+            l += 3; t += 3; r -= 3; bt -= 3;
+        }
+        context.Line(l, t, l + a, t, Color.White);
+        context.Line(l, t, l, t + a, Color.White);
+        context.Line(r, t, r - a, t, Color.White);
+        context.Line(r, t, r, t + a, Color.White);
+        context.Line(l, bt, l + a, bt, Color.White);
+        context.Line(l, bt, l, bt - a, Color.White);
+        context.Line(r, bt, r - a, bt, Color.White);
+        context.Line(r, bt, r, bt - a, Color.White);
+    }
+
     protected override void MousePressed(MouseButtonEventArgs e)
     {
         if (_snap is null)
@@ -368,6 +395,11 @@ internal partial class GameCore : Game
         if (e.Button != MouseButton.Left)
             return;
         var p = ToView(e.Position);
+        if (FullScreenButton.Contains((int)p.X, (int)p.Y))
+        {
+            ToggleFullScreen();
+            return;
+        }
         if (_screen != Screen.None)
         {
             HandleLobbyClick(new Point((int)p.X, (int)p.Y));
@@ -826,13 +858,16 @@ internal partial class GameCore : Game
             DrawStartMenu(context, vw, vh);
         if (_paused)
             DrawPauseMenu(context, vw, vh);
+        DrawFullScreenButton(context);
         DrawHostInfo(context);
         DrawNotice(context);
         DrawConnectionStatus(context);
-        DrawReticle(context);
+        var overButton = FullScreenButton.Contains((int)ToView(Mouse.GetPosition()).X, (int)ToView(Mouse.GetPosition()).Y);
+        if (!overButton)
+            DrawReticle(context);
 
         // The reticle replaces the OS cursor during play; menus, dialogs and the lobby need the real one.
-        var hideCursor = _screen == Screen.None && !_menuOpen && !_dialogOpen && !_paused;
+        var hideCursor = _screen == Screen.None && !_menuOpen && !_dialogOpen && !_paused && !overButton;
         SetOsCursorHidden(hideCursor);
 
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still {ArmSeconds:0}s), mouse aim, Space/R new map, Esc pause)";
