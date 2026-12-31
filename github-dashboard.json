@@ -6,6 +6,11 @@
       "Text": "Actions",
       "Href": "actions",
       "LinkType": "Unspecified"
+    },
+    {
+      "Text": "Releases",
+      "Href": "releases",
+      "LinkType": "Unspecified"
     }
   ],
   "ExternalLinks": [
