@@ -1,4 +1,4 @@
-using Chroma;
+﻿using Chroma;
 using Chroma.Audio.Sources;
 using Chroma.ContentManagement;
 using Chroma.Graphics;
@@ -367,7 +367,7 @@ internal partial class GameCore : Game
             return;
         if (e.Button != MouseButton.Left)
             return;
-        var p = e.Position;
+        var p = ToView(e.Position);
         if (_screen != Screen.None)
         {
             HandleLobbyClick(new Point((int)p.X, (int)p.Y));
@@ -664,7 +664,7 @@ internal partial class GameCore : Game
         if (Keyboard.IsKeyDown(KeyCode.S)) dy += 1;
         if (Keyboard.IsKeyDown(KeyCode.A)) dx -= 1;
         if (Keyboard.IsKeyDown(KeyCode.D)) dx += 1;
-        var mouse = Mouse.GetPosition();
+        var mouse = ToView(Mouse.GetPosition());
         var cam = CameraOffset();
         var commands = _pendingCommands;
         return new PlayerInput(dx, dy, (mouse.X + cam.X) / TileSize, (mouse.Y + cam.Y) / TileSize,
@@ -718,8 +718,8 @@ internal partial class GameCore : Game
         }
 
         var cam = CameraOffset();
-        var vw = Window.Size.Width;
-        var vh = Window.Size.Height;
+        var vw = ViewWidth;
+        var vh = ViewHeight;
 
         // Only draw tiles intersecting the viewport.
         var x0 = Math.Max(0, (int)MathF.Floor(cam.X / TileSize));
@@ -830,6 +830,10 @@ internal partial class GameCore : Game
         DrawNotice(context);
         DrawConnectionStatus(context);
         DrawReticle(context);
+
+        // The reticle replaces the OS cursor during play; menus, dialogs and the lobby need the real one.
+        var hideCursor = _screen == Screen.None && !_menuOpen && !_dialogOpen && !_paused;
+        SetOsCursorHidden(hideCursor);
 
         Window.Title = $"HRT - seed {_seed}, {_map.Width}x{_map.Height} tiles (WASD move, Shift stealth, F1 awareness, F3 difficulty, F4 reveal enemies, F5 show hostage, ~ ping (after standing still {ArmSeconds:0}s), mouse aim, Space/R new map, Esc pause)";
     }
@@ -1178,12 +1182,24 @@ internal partial class GameCore : Game
             context.Rectangle(ShapeMode.Fill, x, y, w * level, h, level >= 1f ? FacingColor : AlertColor);
     }
 
+    // On HiDPI displays (e.g. Retina) drawing happens in drawable pixels while window/mouse coordinates are in
+    // logical points, so everything is laid out in drawable pixels and mouse positions are scaled to match.
+    private int ViewWidth => Graphics.DrawableSize.Width;
+    private int ViewHeight => Graphics.DrawableSize.Height;
+
+    private Vector2 ToView(Vector2 p)
+    {
+        var logical = Window.Size;
+        var sx = logical.Width > 0 ? (float)ViewWidth / logical.Width : 1f;
+        var sy = logical.Height > 0 ? (float)ViewHeight / logical.Height : 1f;
+        return new Vector2(p.X * sx, p.Y * sy);
+    }
     /// <summary>Top-left of the viewport in world pixels: follows the player, clamped to the map; centred if the map is smaller than the window.</summary>
     private Vector2 CameraOffset()
     {
         return new Vector2(
-            Axis(ViewX * TileSize, _map.Width * TileSize, Window.Size.Width),
-            Axis(ViewY * TileSize, _map.Height * TileSize, Window.Size.Height - HudHeight));
+            Axis(ViewX * TileSize, _map.Width * TileSize, ViewWidth),
+            Axis(ViewY * TileSize, _map.Height * TileSize, ViewHeight - HudHeight));
 
         static float Axis(float target, float worldSize, float viewSize)
         {
@@ -1193,9 +1209,23 @@ internal partial class GameCore : Game
         }
     }
 
+    private static System.Reflection.MethodInfo? _showCursor;
+    private static bool? _cursorHidden;
+
+    // Chroma exposes no cursor API, so call its bundled SDL binding directly.
+    private static void SetOsCursorHidden(bool hidden)
+    {
+        if (_cursorHidden == hidden)
+            return;
+        _showCursor ??= Type.GetType("Chroma.Natives.Bindings.SDL.SDL2, Chroma.Natives")?.GetMethod("SDL_ShowCursor");
+        if (_showCursor is null)
+            return;
+        _showCursor.Invoke(null, new object[] { hidden ? 0 : 1 });
+        _cursorHidden = hidden;
+    }
     private void DrawReticle(RenderContext context)
     {
-        var m = Mouse.GetPosition();
+        var m = ToView(Mouse.GetPosition());
         const float r = 10, gap = 4, len = 8;
         var e = 0f;
         var snapColor = ReticleColor;
@@ -1246,7 +1276,7 @@ internal partial class GameCore : Game
     private void DrawCounters(RenderContext context, int vh)
     {
         var bandTop = vh - HudHeight;
-        var cx = Window.Size.Width / 2f;
+        var cx = ViewWidth / 2f;
 
         if (_rangeMode)
         {
@@ -1265,7 +1295,7 @@ internal partial class GameCore : Game
             DrawBigText(context, $"{Alive.Count}", cx + fgap, fy, 42f, AlertColor, rightAlign: false);
             DrawPowerupSlots(context, cx - fgap - 16, cx + fgap + 110, fy);
             var fscore = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
-            var fsx = Window.Size.Width - 156;
+            var fsx = ViewWidth - 156;
             context.Rectangle(ShapeMode.Fill, fsx, bandTop + 12, 150, 48, HudBackColor);
             for (var i = 0; i < fscore.Length; i++)
                 context.DrawString(fscore[i], fsx + 6, bandTop + 18 + i * 20, Color.White);
@@ -1295,7 +1325,7 @@ internal partial class GameCore : Game
         DrawPowerupSlots(context, hostageLeft - 16, guardRight + 16, y);
 
         var score = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
-        var sx = Window.Size.Width - 156;
+        var sx = ViewWidth - 156;
         context.Rectangle(ShapeMode.Fill, sx, bandTop + 12, 150, 48, HudBackColor);
         for (var i = 0; i < score.Length; i++)
             context.DrawString(score[i], sx + 6, bandTop + 18 + i * 20, Color.White);
