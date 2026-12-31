@@ -1,0 +1,32 @@
+{
+  "natives_in_appdir": false,
+  "skip_checksum_verification": false,
+  "enable_sdlgpu_debug": false,
+  "hook_sdl_log": false,
+  "sdl_modules": {
+    "audio": true,
+    "video": true,
+    "timer": true,
+    "events": true,
+    "haptic": true,
+    "sensor": true,
+    "joystick": true,
+    "controller": true
+  },
+  "sdl_initialization_hints": {
+    "SDL_JOYSTICK_HIDAPI": "1",
+    "SDL_JOYSTICK_HIDAPI_PS4": "1",
+    "SDL_JOYSTICK_HIDAPI_PS5": "1",
+    "SDL_JOYSTICK_HIDAPI_SWITCH": "1",
+    "SDL_JOYSTICK_HIDAPI_XBOX": "1",
+    "SDL_JOYSTICK_HIDAPI_LUNA": "1",
+    "SDL_JOYSTICK_HIDAPI_STADIA": "1",
+    "SDL_JOYSTICK_HIDAPI_STEAM": "1",
+    "SDL_JOYSTICK_HIDAPI_JOY_CONS": "1",
+    "SDL_JOYSTICK_HIDAPI_PS4_RUMBLE": "1",
+    "SDL_JOYSTICK_HIDAPI_PS5_RUMBLE": "1",
+    "SDL_JOYSTICK_HIDAPI_GAMECUBE": "1",
+    "SDL_JOYSTICK_HIDAPI_SWITCH_HOME_LED": "0",
+    "SDL_JOYSTICK_HIDAPI_PS5_PLAYER_LED": "0"
+  }
+}

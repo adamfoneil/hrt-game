@@ -17,6 +17,9 @@ dotnet publish "$ROOT/src/HrtGame" -c Release -r osx-arm64 --self-contained -o "
 mkdir -p "$APP/Contents/MacOS"
 cp -R "$PUBLISH"/. "$APP/Contents/MacOS/"
 find "$APP" -name '*.pdb' -delete
+# The app may run from a read-only translocated path (Gatekeeper), so ship boot.json up front and
+# keep Chroma from writing anything (config or extracted natives) inside the bundle.
+cp "$ROOT/installer/mac/boot.json" "$APP/Contents/MacOS/boot.json"
 chmod +x "$APP/Contents/MacOS/HrtGame"
 
 # Numeric-only version for the plist (strip any prerelease suffix)
