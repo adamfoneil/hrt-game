@@ -90,8 +90,19 @@ public sealed class GameHost
         }
     }
 
+    /// <summary>Removes players that no open connection controls, as long as someone is still connected.</summary>
+    private void RemoveUncontrolledPlayers()
+    {
+        var controlled = _connections.Where(c => c.Open).Select(c => c.PlayerId).ToHashSet();
+        if (controlled.Count == 0)
+            return;
+        foreach (var id in _sim.Players.Select(p => p.Id).Where(id => !controlled.Contains(id)).ToList())
+            _sim.RemovePlayer(id);
+    }
+
     private void Tick()
     {
+        RemoveUncontrolledPlayers();
         _inputs.Clear();
         foreach (var c in _connections.Where(c => c.Open))
         {
