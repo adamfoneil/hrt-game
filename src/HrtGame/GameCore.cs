@@ -77,6 +77,11 @@ internal partial class GameCore : Game
     private static readonly Color ReticleColor = new(255, 255, 255, 230);
     private static readonly Color TracerColor = new(255, 230, 120, 220);
 
+    private static readonly Color ArmorHullColor = new(90, 100, 70);
+    private static readonly Color ArmorTurretColor = new(60, 70, 50);
+    private static readonly Color RocketBodyColor = new(210, 210, 210);
+    private static readonly Color RocketFlameColor = new(255, 140, 20);
+    private readonly List<(Vector2 At, float Start)> _explosions = new();
     private AudioClip _playerShot = null!;
     private AudioClip _guardShot = null!;
     private AudioClip _acquireSound = null!;
@@ -620,6 +625,14 @@ internal partial class GameCore : Game
                     _fireFlashUntil[HostageSystem.QuadrantFor(dx, dy)] = _clock + EnemyFireFlashSeconds;
                     guardHeard |= dx * dx + dy * dy <= GameSimulation.GuardShotHearingRadius * GameSimulation.GuardShotHearingRadius;
                     break;
+                case RocketExploded rx:
+                    _explosions.Add((new Vector2(rx.X, rx.Y), _clock));
+                    break;
+                case ArmorFired af:
+                    var adx = af.X - _ps.X;
+                    var ady = af.Y - _ps.Y;
+                    _fireFlashUntil[HostageSystem.QuadrantFor(adx, ady)] = _clock + EnemyFireFlashSeconds;
+                    break;
                 case DroneDestroyed:
                     guardHeard = true;
                     break;
@@ -835,6 +848,7 @@ internal partial class GameCore : Game
         }
 
         DrawEnemies(context, cam);
+        DrawArmorAndRockets(context, cam);
         if (_ps.Drone is { } drone)
             context.Rectangle(ShapeMode.Fill, drone.X * TileSize - cam.X - DroneSize / 2, drone.Y * TileSize - cam.Y - DroneSize / 2, DroneSize, DroneSize, DroneColor);
         foreach (var t in _targets)
@@ -974,11 +988,81 @@ internal partial class GameCore : Game
         DrawProgressArc(context, cx, cy, CompassRadius + 20, Math.Clamp(remaining, 0f, 1f), PowerupColor);
     }
 
+    private void DrawArmorAndRockets(RenderContext context, Vector2 cam)
+    {
+        foreach (var a in _snap.Armors ?? Array.Empty<ArmorSnapshot>())
+        {
+            if (a.IsDead)
+                continue;
+            float cx = a.X * TileSize - cam.X, cy = a.Y * TileSize - cam.Y;
+            float hx = MathF.Cos(a.Heading) * TileSize, hy = MathF.Sin(a.Heading) * TileSize; // one tile along the hull
+            float sx = -hy * 0.5f, sy = hx * 0.5f; // half a tile across the hull
+            Vector2 p1 = new(cx - hx + sx, cy - hy + sy), p2 = new(cx + hx + sx, cy + hy + sy);
+            Vector2 p3 = new(cx + hx - sx, cy + hy - sy), p4 = new(cx - hx - sx, cy - hy - sy);
+            context.Triangle(ShapeMode.Fill, p1.X, p1.Y, p2.X, p2.Y, p3.X, p3.Y, ArmorHullColor);
+            context.Triangle(ShapeMode.Fill, p1.X, p1.Y, p3.X, p3.Y, p4.X, p4.Y, ArmorHullColor);
+            context.Line(p1.X, p1.Y, p2.X, p2.Y, Color.Black);
+            context.Line(p2.X, p2.Y, p3.X, p3.Y, Color.Black);
+            context.Line(p3.X, p3.Y, p4.X, p4.Y, Color.Black);
+            context.Line(p4.X, p4.Y, p1.X, p1.Y, Color.Black);
+            context.Circle(ShapeMode.Fill, cx, cy, TileSize * 0.32f, ArmorTurretColor);
+            var ex = cx + MathF.Cos(a.TurretAngle) * TileSize * 0.9f;
+            var ey = cy + MathF.Sin(a.TurretAngle) * TileSize * 0.9f;
+            context.Line(cx, cy, ex, ey, Color.Black);
+            context.Line(cx + 1, cy, ex + 1, ey, Color.Black);
+            context.Line(cx, cy + 1, ex, ey + 1, Color.Black);
+        }
+
+        foreach (var r in _snap.Rockets ?? Array.Empty<RocketSnapshot>())
+        {
+            float cx = r.X * TileSize - cam.X, cy = r.Y * TileSize - cam.Y;
+            float dx = MathF.Cos(r.Angle), dy = MathF.Sin(r.Angle);
+            context.Line(cx - dx * 5, cy - dy * 5, cx + dx * 5, cy + dy * 5, RocketBodyColor);
+            context.Line(cx - dx * 5 + 1, cy - dy * 5, cx + dx * 5 + 1, cy + dy * 5, RocketBodyColor);
+            // Flickering propellant flame trailing behind.
+            var flame = 6f + 6f * (0.5f + 0.5f * MathF.Sin(_clock * 60f));
+            context.Line(cx - dx * 5, cy - dy * 5, cx - dx * (5 + flame), cy - dy * (5 + flame), RocketFlameColor);
+            context.Line(cx - dx * 5, cy - dy * 5, cx - dx * (5 + flame * 0.5f), cy - dy * (5 + flame * 0.5f), Color.Yellow);
+        }
+
+        _explosions.RemoveAll(e => _clock - e.Start > 0.4f);
+        foreach (var (at, start) in _explosions)
+            DrawRing(context, at.X * TileSize - cam.X, at.Y * TileSize - cam.Y, TileSize * 1.5f * (_clock - start) / 0.4f, RocketFlameColor);
+    }
+
+    /// <summary>Rocket ammo count with a launcher-armed highlight, shown left of the hostage count.</summary>
+    private void DrawRocketAmmo(RenderContext context, float rightEdge, float y)
+    {
+        if (_ps.RocketAmmo <= 0)
+            return;
+        var color = _ps.RocketArmed ? PowerupColor : HudLitColor;
+        var text = $"{_ps.RocketAmmo}";
+        const float digitH = 42;
+        context.DrawString(_ps.RocketArmed ? "ROCKET ARMED" : "ROCKETS", rightEdge - TextWidth(text, digitH) - 90, y - 16, color);
+        DrawBigText(context, text, rightEdge, y, digitH, color, rightAlign: true);
+    }
+
     /// <summary>Gold tile: a black target reticle for snap aim, a black drone box with rotors for the drone.</summary>
     private static void DrawPowerupIcon(RenderContext context, float x, float y, float size, PowerupKind kind)
     {
         context.Rectangle(ShapeMode.Fill, x, y, size, size, PowerupColor);
         float cx = x + size / 2f, cy = y + size / 2f;
+        if (kind == PowerupKind.RocketLauncher)
+        {
+            // Diagonal rocket: body, nose cone, fins and a flame.
+            var ux = 0.7071f;
+            var uy = -0.7071f;
+            float tx = cx + ux * size * 0.3f, ty = cy + uy * size * 0.3f;
+            float bx = cx - ux * size * 0.12f, by = cy - uy * size * 0.12f;
+            for (var w = -1; w <= 1; w++)
+                context.Line(bx + w * uy * 1.5f, by - w * ux * 1.5f, tx + w * uy * 1.5f, ty - w * ux * 1.5f, PowerupMarkColor);
+            context.Triangle(ShapeMode.Fill, tx + uy * 3, ty - ux * 3, tx - uy * 3, ty + ux * 3,
+                tx + ux * size * 0.16f, ty + uy * size * 0.16f, PowerupMarkColor);
+            context.Line(bx, by, bx - uy * size * 0.14f - ux * size * 0.06f, by + ux * size * 0.14f - uy * size * 0.06f, PowerupMarkColor);
+            context.Line(bx, by, bx + uy * size * 0.14f - ux * size * 0.06f, by - ux * size * 0.14f - uy * size * 0.06f, PowerupMarkColor);
+            context.Line(bx, by, bx - ux * size * 0.2f, by - uy * size * 0.2f, PowerupMarkColor);
+            return;
+        }
         if (kind == PowerupKind.Drone)
         {
             var h = size * 0.17f;
@@ -1334,6 +1418,7 @@ internal partial class GameCore : Game
             context.DrawString($"ROUND {_round}  GUARDS", cx + fgap, fy - 16, AlertColor);
             DrawBigText(context, $"{Alive.Count}", cx + fgap, fy, 42f, AlertColor, rightAlign: false);
             DrawPowerupSlots(context, cx - fgap - 16, cx + fgap + 110, fy);
+            DrawRocketAmmo(context, cx - fgap - 16 - 44 - 16, fy);
             var fscore = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
             var fsx = ViewWidth - 156;
             context.Rectangle(ShapeMode.Fill, fsx, bandTop + 12, 150, 48, HudBackColor);
@@ -1363,6 +1448,7 @@ internal partial class GameCore : Game
         var hostageLeft = cx - gap - Math.Max(TextWidth(hostageText, digitH), 80f);
         var guardRight = cx + gap + Math.Max(TextWidth(guardText, digitH), 80f);
         DrawPowerupSlots(context, hostageLeft - 16, guardRight + 16, y);
+        DrawRocketAmmo(context, hostageLeft - 16 - 44 - 16, y);
 
         var score = new[] { $"Wins: {_wins}", $"Losses: {_losses}" };
         var sx = ViewWidth - 156;

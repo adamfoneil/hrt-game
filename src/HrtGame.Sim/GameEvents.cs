@@ -22,7 +22,19 @@ namespace HrtGame.Sim;
 [JsonDerivedType(typeof(RoundEnded), nameof(RoundEnded))]
 [JsonDerivedType(typeof(PlayerJoined), nameof(PlayerJoined))]
 [JsonDerivedType(typeof(PlayerLeft), nameof(PlayerLeft))]
+[JsonDerivedType(typeof(RocketFired), nameof(RocketFired))]
+[JsonDerivedType(typeof(RocketExploded), nameof(RocketExploded))]
+[JsonDerivedType(typeof(ArmorFired), nameof(ArmorFired))]
+[JsonDerivedType(typeof(ArmorDestroyed), nameof(ArmorDestroyed))]
 public abstract record GameEvent;
+
+public sealed record RocketFired(int PlayerId) : GameEvent;
+
+public sealed record RocketExploded(float X, float Y) : GameEvent;
+
+public sealed record ArmorFired(int ArmorId, float X, float Y) : GameEvent;
+
+public sealed record ArmorDestroyed(int ArmorId) : GameEvent;
 
 public sealed record PlayerFired(int PlayerId, float FromX, float FromY, float ToX, float ToY) : GameEvent;
 

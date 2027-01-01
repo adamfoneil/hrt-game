@@ -14,7 +14,13 @@ public sealed record WorldSnapshot(
     IReadOnlyList<TargetSnapshot> Targets,
     ScoreSnapshot Score,
     RoundPhase Phase,
-    IReadOnlyList<GameEvent> Events);
+    IReadOnlyList<GameEvent> Events,
+    IReadOnlyList<ArmorSnapshot>? Armors = null,
+    IReadOnlyList<RocketSnapshot>? Rockets = null);
+
+public sealed record ArmorSnapshot(int Id, float X, float Y, float Heading, float TurretAngle, bool IsDead);
+
+public sealed record RocketSnapshot(float X, float Y, float Angle);
 
 /// <summary>
 /// What a client needs to rebuild the level locally (map from seed and options) plus round-level numbers.
@@ -68,7 +74,9 @@ public sealed record PlayerSnapshot(
     int Shots,
     int TargetHits,
     int TargetMisses,
-    bool Paused = false);
+    bool Paused = false,
+    int RocketAmmo = 0,
+    bool RocketArmed = false);
 
 public sealed record SnapTargetSnapshot(float X, float Y);
 

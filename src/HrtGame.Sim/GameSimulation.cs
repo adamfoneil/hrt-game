@@ -45,6 +45,11 @@ public sealed class PlayerState
     public float SnapAimUntil { get; internal set; }
     public bool ExitRevealed { get; internal set; }
 
+    /// <summary>Rocket shots left in the launcher; zero means no launcher is loaded.</summary>
+    public int RocketAmmo { get; internal set; }
+
+    /// <summary>The next shot will be a rocket.</summary>
+    public bool RocketArmed { get; internal set; }
     public bool DroneActive { get; internal set; }
     public float DroneX { get; internal set; }
     public float DroneY { get; internal set; }
@@ -91,6 +96,16 @@ public sealed class GameSimulation
     private readonly List<(float At, float X, float Y)> _pendingTraps = new();
 
     private const float FireInterval = 0.25f;
+    private const float RocketSpeed = 9f; // tiles per second
+    private const float RocketBlastRadius = 1.5f;
+    private readonly List<ArmorUnit> _armors = new();
+    private readonly List<Rocket> _rockets = new();
+
+    private sealed class Rocket
+    {
+        public float X, Y, Dx, Dy;
+        public int OwnerId;
+    }
     private const float TargetLifetime = 4f;
     private const int MaxTargets = 4;
     private const float MaxShotRange = 30f; // tiles
@@ -144,6 +159,7 @@ public sealed class GameSimulation
     public IReadOnlyList<PlayerState> Players => _players;
     public IReadOnlyList<Enemy> Enemies => _enemies;
     public IReadOnlyList<Enemy> Alive => _enemies.Where(e => !e.IsDead).ToList();
+    public IReadOnlyList<ArmorUnit> Armors => _armors;
     public IReadOnlyList<Hostage> Hostages => _hostages;
     public IReadOnlyList<Powerup> Powerups => _powerups;
     public IReadOnlyList<RangeTarget> Targets => _targets;
@@ -245,11 +261,16 @@ public sealed class GameSimulation
         EventLog.Write(Time, $"Round {Round} started: {Mode}, seed {seed}, {_players.Count} player(s)", p.X, p.Y);        var csar = Mode == GameMode.Csar;
         _hostages = csar ? HostageSystem.Place(Map, seed, HostageTotal, (int)p.X, (int)p.Y) : Array.Empty<Hostage>();
         _enemies.Clear();
+        _armors.Clear();
+        _rockets.Clear();
         _pendingSpawns.Clear();
         _pendingTraps.Clear();
         _exitedHostages.Clear();
         if (Mode != GameMode.Range)
             _enemies.AddRange(EnemySystem.Spawn(Map, seed, EnemyOptions, p.X, p.Y, ExtraEnemies));
+        if (csar)
+            _armors.AddRange(ArmorSystem.Spawn(Map, seed,
+                ArmorOptions.CountFor(EnemyOptions.PatrolCount * EnemyOptions.EnemiesPerPatrol + ExtraEnemies), p.X, p.Y));
         _targets.Clear();
         _nextTargetAt = Time + 1f;
 
@@ -263,7 +284,10 @@ public sealed class GameSimulation
         reserved.AddRange(drones.Select(x => (x.X, x.Y)));
         var revealers = range || Mode == GameMode.Firefight ? Array.Empty<Powerup>()
             : PowerupSystem.Place(Map, seed, PowerupKind.ExitRevealer, PowerupSystem.DefaultExitRevealerCount, reserved);
-        _powerups = snapAims.Concat(drones).Concat(revealers).ToList();
+        reserved.AddRange(revealers.Select(x => (x.X, x.Y)));
+        var rockets = range ? Array.Empty<Powerup>()
+            : PowerupSystem.Place(Map, seed, PowerupKind.RocketLauncher, PowerupSystem.DefaultRocketLauncherCount, reserved);
+        _powerups = snapAims.Concat(drones).Concat(revealers).Concat(rockets).ToList();
 
         if (range)
         {
@@ -322,6 +346,8 @@ public sealed class GameSimulation
         p.DroneSeen.Clear();
         p.DroneRevealUntil.Clear();
         p.ExitRevealed = false;
+        p.RocketAmmo = 0;
+        p.RocketArmed = false;
     }
 
     /// <summary>Single-player convenience: drives player 0; any other player idles.</summary>
@@ -391,6 +417,8 @@ public sealed class GameSimulation
                 _events.Add(new GuardFired(i, _enemies[i].X, _enemies[i].Y));
         foreach (var p in living)
             UpdateDrone(p, delta);
+        UpdateArmors(living, delta, hit);
+        UpdateRockets(delta);
         for (var i = _pendingTraps.Count - 1; i >= 0; i--)
         {
             var trap = _pendingTraps[i];
@@ -617,14 +645,120 @@ public sealed class GameSimulation
                 return;
             p.ExitRevealed = true;
         }
+        else if (kind == PowerupKind.RocketLauncher)
+        {
+            // The launcher stays banked until its last shot is fired.
+            if (p.RocketArmed)
+                return;
+            if (p.RocketAmmo == 0)
+                p.RocketAmmo = PowerupSystem.RocketShots;
+            p.RocketArmed = true;
+            _events.Add(new PowerupActivated(p.Id));
+            return;
+        }
         p.Slots[slot] = null;
         _events.Add(new PowerupActivated(p.Id));
-        var other = 1 - slot;
+        CompactSlots(p, slot);
+    }
+
+    private static void CompactSlots(PlayerState p, int freed)
+    {
+        var other = 1 - freed;
         if (p.Slots[other] is { } moved)
         {
-            p.Slots[slot] = moved;
+            p.Slots[freed] = moved;
             p.Slots[other] = null;
         }
+    }
+
+    private void LaunchRocket(PlayerState p)
+    {
+        p.RocketArmed = false;
+        p.RocketAmmo--;
+        _rockets.Add(new Rocket { X = p.X, Y = p.Y, Dx = MathF.Cos(p.Body.Facing), Dy = MathF.Sin(p.Body.Facing), OwnerId = p.Id });
+        _events.Add(new RocketFired(p.Id));
+        EventLog.Write(Time, $"Player {p.Id} fired a rocket ({p.RocketAmmo} left)", p.X, p.Y);
+        if (p.RocketAmmo > 0)
+            return;
+        var slot = Array.IndexOf(p.Slots, (PowerupKind?)PowerupKind.RocketLauncher);
+        if (slot >= 0)
+        {
+            p.Slots[slot] = null;
+            CompactSlots(p, slot);
+        }
+    }
+
+    private void UpdateArmors(List<PlayerState> living, float delta, List<PlayerState> hit)
+    {
+        if (_armors.Count == 0)
+            return;
+        var targets = living.Select(q => (q.X, q.Y)).ToArray();
+        for (var i = 0; i < _armors.Count; i++)
+        {
+            var a = _armors[i];
+            a.Update(Map, targets, delta);
+            if (!a.FiredThisFrame)
+                continue;
+            _events.Add(new ArmorFired(i, a.X, a.Y));
+            if (a.HitPlayer && a.TargetIndex >= 0 && !hit.Contains(living[a.TargetIndex]))
+                hit.Add(living[a.TargetIndex]);
+        }
+    }
+
+    private void UpdateRockets(float delta)
+    {
+        for (var r = _rockets.Count - 1; r >= 0; r--)
+        {
+            var rocket = _rockets[r];
+            var remaining = RocketSpeed * delta;
+            var exploded = false;
+            while (remaining > 0 && !exploded)
+            {
+                var step = MathF.Min(0.05f, remaining);
+                remaining -= step;
+                rocket.X += rocket.Dx * step;
+                rocket.Y += rocket.Dy * step;
+                var tx = (int)MathF.Floor(rocket.X);
+                var ty = (int)MathF.Floor(rocket.Y);
+                exploded = !Map.InBounds(tx, ty) || !Map.IsFloor(tx, ty)
+                    || _armors.Any(a => !a.IsDead && a.Contains(rocket.X, rocket.Y, 0.1f))
+                    || _enemies.Any(e => !e.IsDead && (e.X - rocket.X) * (e.X - rocket.X) + (e.Y - rocket.Y) * (e.Y - rocket.Y) <= 0.25f);
+            }
+            if (!exploded)
+                continue;
+            _rockets.RemoveAt(r);
+            Explode(rocket);
+        }
+    }
+
+    private void Explode(Rocket rocket)
+    {
+        var owner = _players.FirstOrDefault(q => q.Id == rocket.OwnerId);
+        _events.Add(new RocketExploded(rocket.X, rocket.Y));
+        for (var i = 0; i < _armors.Count; i++)
+            if (!_armors[i].IsDead && _armors[i].Contains(rocket.X, rocket.Y, RocketBlastRadius - 0.5f))
+            {
+                _armors[i].Kill();
+                EventLog.Write(Time, "Armor destroyed by rocket", _armors[i].X, _armors[i].Y);
+                _events.Add(new ArmorDestroyed(i));
+            }
+        foreach (var e in _enemies.ToList())
+            if (!e.IsDead && (e.X - rocket.X) * (e.X - rocket.X) + (e.Y - rocket.Y) * (e.Y - rocket.Y) <= RocketBlastRadius * RocketBlastRadius)
+                KillGuard(e, rocket.OwnerId);
+        foreach (var e in _enemies)
+            e.ReactToShot(rocket.X, rocket.Y, owner?.X ?? rocket.X, owner?.Y ?? rocket.Y, EnemyOptions);
+    }
+
+    private void KillGuard(Enemy guard, int playerId)
+    {
+        EventLog.Write(Time, $"Guard killed by player {playerId}", guard.X, guard.Y);
+        guard.Kill();
+        _events.Add(new GuardKilled(_enemies.IndexOf(guard)));
+        if (Mode == GameMode.Firefight)
+            return;
+        // Serial queue: each respawn waits a fresh 4-10s after the previous scheduled one.
+        var start = _pendingSpawns.Count > 0 ? Math.Max(Time, _pendingSpawns[^1].At) : Time;
+        _pendingSpawns.Add((start + 4f + _combatRng.NextSingle() * 6f, guard));
     }
 
     /// <summary>The drone trails the nearest live guard at patrol speed until a guard sees and shoots it.</summary>
@@ -701,7 +835,7 @@ public sealed class GameSimulation
         var pickup = _powerups.FirstOrDefault(x => x.X == px && x.Y == py);
         if (pickup is null || !p.Slots.Contains(null))
             return;
-        if (_combatRng.NextDouble() < TrapChance)
+        if (_combatRng.NextDouble() < TrapChance && pickup.Kind != PowerupKind.RocketLauncher)
         {
             _powerups = _powerups.Where(x => x != pickup).ToList();
             _pendingTraps.Add((Time + TrapSoundSeconds + TrapPauseSeconds, p.X, p.Y));
@@ -760,6 +894,11 @@ public sealed class GameSimulation
         if (Time < p.NextFireAt)
             return;
         p.NextFireAt = Time + FireInterval;
+        if (p.RocketArmed)
+        {
+            LaunchRocket(p);
+            return;
+        }
         p.Shots++;
 
         var dx = MathF.Cos(p.Body.Facing);
@@ -794,8 +933,9 @@ public sealed class GameSimulation
         Enemy? guard = null;
         Hostage? shotHostage = null;
         var hitWall = false;
+        var hitArmor = false;
         var radius = p.Body.Radius;
-        for (var d = 0f; d < MaxShotRange && hit is null && guard is null && shotHostage is null; d += 0.05f)
+        for (var d = 0f; d < MaxShotRange && hit is null && guard is null && shotHostage is null && !hitArmor; d += 0.05f)
         {
             x = p.X + dx * d;
             y = p.Y + dy * d;
@@ -804,6 +944,12 @@ public sealed class GameSimulation
             if (!Map.InBounds(tx, ty) || !Map.IsFloor(tx, ty))
             {
                 hitWall = true;
+                break;
+            }
+            // Armor shrugs off ordinary bullets and stops them.
+            if (_armors.Any(a => !a.IsDead && a.Contains(x, y)))
+            {
+                hitArmor = true;
                 break;
             }
             hit = _targets.FirstOrDefault(t => t.X == tx && t.Y == ty);
@@ -826,15 +972,7 @@ public sealed class GameSimulation
         }
         if (guard is not null)
         {
-            EventLog.Write(Time, $"Guard killed by player {p.Id}", guard.X, guard.Y);
-            guard.Kill();
-            _events.Add(new GuardKilled(_enemies.IndexOf(guard)));
-            if (Mode != GameMode.Firefight)
-            {
-                // Serial queue: each respawn waits a fresh 4-10s after the previous scheduled one.
-                var start = _pendingSpawns.Count > 0 ? Math.Max(Time, _pendingSpawns[^1].At) : Time;
-                _pendingSpawns.Add((start + 4f + _combatRng.NextSingle() * 6f, guard));
-            }
+            KillGuard(guard, p.Id);
             return;
         }
         if (Mode != GameMode.Range)
@@ -891,7 +1029,8 @@ public sealed class GameSimulation
                 p.Slots.ToArray(), Math.Max(0f, p.SnapAimUntil - Time),
                 snap is null ? null : new SnapTargetSnapshot(snap.X, snap.Y),
                 p.DroneActive ? new DroneSnapshot(p.DroneX, p.DroneY) : null,
-                p.ExitRevealed, revealedEnemies, revealedHostages, p.Shots, p.TargetHits, p.TargetMisses, p.Paused);
+                p.ExitRevealed, revealedEnemies, revealedHostages, p.Shots, p.TargetHits, p.TargetMisses, p.Paused,
+                p.RocketAmmo, p.RocketArmed);
         }).ToList();
         var enemies = _enemies.Select((e, i) => new EnemySnapshot(i, e.X, e.Y, e.Facing, e.State, e.Awareness, e.IsDead)).ToList();
         var hostages = _hostages.Select((h, i) => new HostageSnapshot(
@@ -901,6 +1040,8 @@ public sealed class GameSimulation
         var level = new LevelSnapshot(_generation, Seed, _maze, _visionRadius, Mode, Difficulty, Round,
             HostageTotal, FirefightGuards, ArmSeconds, GuardIncreaseDue, Exit);
         return new WorldSnapshot(_tick, Time, level, players, enemies, hostages, _powerups, targets,
-            new ScoreSnapshot(Wins, Losses), Phase, TakeEvents());
+            new ScoreSnapshot(Wins, Losses), Phase, TakeEvents(),
+            _armors.Select((a, i) => new ArmorSnapshot(i, a.X, a.Y, a.Heading, a.TurretAngle, a.IsDead)).ToList(),
+            _rockets.Select(r => new RocketSnapshot(r.X, r.Y, MathF.Atan2(r.Dy, r.Dx))).ToList());
     }
 }

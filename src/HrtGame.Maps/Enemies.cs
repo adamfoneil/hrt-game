@@ -487,7 +487,7 @@ public static class EnemySystem
         return enemies;
     }
 
-    private static List<(float X, float Y)> BuildRoute(TileMap map, Random rng, List<(int X, int Y)> pool, int waypointCount)
+    internal static List<(float X, float Y)> BuildRoute(TileMap map, Random rng, List<(int X, int Y)> pool, int waypointCount)
     {
         var waypoints = new List<(int X, int Y)> { pool[rng.Next(pool.Count)] };
         for (var i = 1; i < waypointCount; i++)
