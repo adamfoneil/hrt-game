@@ -115,7 +115,9 @@ internal partial class GameCore : Game
     private bool _menuOpen = true;
     private bool _paused;
     private Rectangle _resumeBox, _quitBox;
-    private Rectangle _normalBox, _firefightBox, _rangeBox;
+    private Rectangle _normalBox, _firefightBox, _rangeBox, _levelDownBox, _levelUpBox;
+    private int _startLevel = 1;
+    private const int MaxStartLevel = 99;
     private Vector2? _tracerEnd;
     private float _tracerUntil;
     private float _guardAlertUntil;
@@ -322,6 +324,10 @@ internal partial class GameCore : Game
                 StartGame(false, true);
             else if (e.KeyCode == KeyCode.Alpha3)
                 StartGame(true);
+            else if (e.KeyCode == KeyCode.Up)
+                _startLevel = Math.Min(MaxStartLevel, _startLevel + 1);
+            else if (e.KeyCode == KeyCode.Down)
+                _startLevel = Math.Max(1, _startLevel - 1);
             else if (e.KeyCode == KeyCode.Escape)
                 Quit();
             return;
@@ -432,6 +438,10 @@ internal partial class GameCore : Game
                 StartGame(false, true);
             else if (_rangeBox.Contains((int)p.X, (int)p.Y))
                 StartGame(true);
+            else if (_levelDownBox.Contains((int)p.X, (int)p.Y))
+                _startLevel = Math.Max(1, _startLevel - 1);
+            else if (_levelUpBox.Contains((int)p.X, (int)p.Y))
+                _startLevel = Math.Min(MaxStartLevel, _startLevel + 1);
             return;
         }
         if (!_dialogOpen)
@@ -498,7 +508,11 @@ internal partial class GameCore : Game
     private void StartGame(bool range, bool firefight = false)
     {
         var mode = range ? GameMode.Range : firefight ? GameMode.Firefight : GameMode.Csar;
-        Send(new StartGameCommand(new GameConfig(Random.Shared.Next(), _options, mode, _level.Difficulty, 1, 0, 0, _visionRadius)));
+        // Apply the per-round growth rules as if levels 1..N-1 were all won: +1 hostage each round, +1 guard every second round.
+        var level = range ? 1 : _startLevel;
+        var extraHostages = mode == GameMode.Csar ? level - 1 : 0;
+        var extraGuards = mode == GameMode.Csar ? (level - 1) / 2 : 0;
+        Send(new StartGameCommand(new GameConfig(Random.Shared.Next(), _options, mode, _level.Difficulty, level, extraHostages, extraGuards, _visionRadius)));
         _menuOpen = false;
         _dialogOpen = false;
         ResetView();
@@ -1394,7 +1408,7 @@ internal partial class GameCore : Game
     private void DrawStartMenu(RenderContext context, int vw, int vh)
     {
         context.Rectangle(ShapeMode.Fill, 0, 0, vw, vh, new Color(0, 0, 0, 200));
-        const int w = 560, h = 286;
+        const int w = 560, h = 312;
         var x = (vw - w) / 2;
         var y = (vh - h) / 2;
         context.Rectangle(ShapeMode.Fill, x, y, w, h, new Color(20, 20, 30, 240));
@@ -1410,7 +1424,14 @@ internal partial class GameCore : Game
         context.DrawString($"[2] Firefight ({FirefightStartGuards} guards, +1 each round, no hostages)", _firefightBox.X + 14, _firefightBox.Y + 12, Color.White);
         context.Rectangle(ShapeMode.Fill, _rangeBox.X, _rangeBox.Y, _rangeBox.Width, _rangeBox.Height, new Color(50, 50, 70));
         context.DrawString("[3] Shooting range (no guards or hostages)", _rangeBox.X + 14, _rangeBox.Y + 12, Color.White);
-        context.DrawString("Press M during play to return here. Esc quits.", x + 20, y + 236, Color.Gray);
+        context.DrawString($"Start level: {_startLevel}   (Up / Down, or click - / +)", x + 56, y + 236, Color.White);
+        _levelDownBox = new Rectangle(x + 20, y + 230, 28, 28);
+        _levelUpBox = new Rectangle(x + w - 48, y + 230, 28, 28);
+        context.Rectangle(ShapeMode.Fill, _levelDownBox.X, _levelDownBox.Y, _levelDownBox.Width, _levelDownBox.Height, new Color(50, 50, 70));
+        context.DrawString("-", _levelDownBox.X + 10, _levelDownBox.Y + 6, Color.White);
+        context.Rectangle(ShapeMode.Fill, _levelUpBox.X, _levelUpBox.Y, _levelUpBox.Width, _levelUpBox.Height, new Color(50, 50, 70));
+        context.DrawString("+", _levelUpBox.X + 9, _levelUpBox.Y + 6, Color.White);
+        context.DrawString("Press M during play to return here. Esc quits.", x + 20, y + 276, Color.Gray);
     }
 
     private void DrawCounters(RenderContext context, int vh)
