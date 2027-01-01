@@ -88,6 +88,9 @@ internal partial class GameCore : Game
     private AudioClip[] _alertSounds = Array.Empty<AudioClip>();
     private AudioClip[] _powerupSounds = Array.Empty<AudioClip>();
     private AudioClip[] _spawnSounds = Array.Empty<AudioClip>();
+    private AudioClip[] _tankAttackSounds = Array.Empty<AudioClip>();
+    private AudioClip _tankDestroyed = null!;
+    private AudioClip _rocketAttack = null!;
     private AudioClip _enemyDied = null!;
     private AudioClip _playerHit = null!;
     private AudioClip[] _hostageDiedSounds = Array.Empty<AudioClip>();
@@ -215,6 +218,9 @@ internal partial class GameCore : Game
         _successSound = LoadAsset(content, "success.wav");
         _pingSound = LoadAsset(content, "ping1.wav");
         _trapSound = LoadAsset(content, "enemy-ping.wav");
+        _tankAttackSounds = LoadAssets(content, "tank-attack-01.wav", "tank-attack-02.wav", "tank-attack-03.wav");
+        _tankDestroyed = LoadAsset(content, "tank-destroyed.wav");
+        _rocketAttack = LoadAsset(content, "rocket-attack.wav");
         _walkSteps = LoadSteps(content, "walk");
         ResetView();
     }
@@ -625,10 +631,17 @@ internal partial class GameCore : Game
                     _fireFlashUntil[HostageSystem.QuadrantFor(dx, dy)] = _clock + EnemyFireFlashSeconds;
                     guardHeard |= dx * dx + dy * dy <= GameSimulation.GuardShotHearingRadius * GameSimulation.GuardShotHearingRadius;
                     break;
+                case RocketFired:
+                    PlayShot(_rocketAttack);
+                    break;
+                case ArmorDestroyed:
+                    PlayShot(_tankDestroyed);
+                    break;
                 case RocketExploded rx:
                     _explosions.Add((new Vector2(rx.X, rx.Y), _clock));
                     break;
                 case ArmorFired af:
+                    PlayRandom(_tankAttackSounds);
                     var adx = af.X - _ps.X;
                     var ady = af.Y - _ps.Y;
                     _fireFlashUntil[HostageSystem.QuadrantFor(adx, ady)] = _clock + EnemyFireFlashSeconds;
@@ -1298,6 +1311,9 @@ internal partial class GameCore : Game
     {
         var live = Alive;
         var level = live.Count == 0 ? 0f : live.Max(e => e.Awareness);
+        foreach (var a in _snap.Armors ?? Array.Empty<ArmorSnapshot>())
+            if (!a.IsDead)
+                level = MathF.Max(level, a.AimLevel);
         const float w = 240, h = 10;
         var x = (vw - w) / 2f;
         var y = vh - HudHeight + 8;

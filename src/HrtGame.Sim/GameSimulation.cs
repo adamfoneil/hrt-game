@@ -116,6 +116,7 @@ public sealed class GameSimulation
     private readonly Random _rangeRng = new();
     private readonly List<Enemy> _enemies = new();
     private readonly List<(float At, Enemy Source)> _pendingSpawns = new();
+    private readonly List<(float At, ArmorUnit Source)> _pendingArmorSpawns = new();
     private readonly HashSet<Hostage> _exitedHostages = new();
     private readonly Dictionary<Hostage, int> _leaders = new(); // which player each following hostage trails
     private readonly List<RangeTarget> _targets = new();
@@ -264,6 +265,7 @@ public sealed class GameSimulation
         _armors.Clear();
         _rockets.Clear();
         _pendingSpawns.Clear();
+        _pendingArmorSpawns.Clear();
         _pendingTraps.Clear();
         _exitedHostages.Clear();
         if (Mode != GameMode.Range)
@@ -589,6 +591,12 @@ public sealed class GameSimulation
             _pendingSpawns.RemoveAt(0);
             _events.Add(new GuardsRespawned());
         }
+        if (_pendingArmorSpawns.Count > 0 && _pendingArmorSpawns[0].At <= Time)
+        {
+            _armors.Add(_pendingArmorSpawns[0].Source.SpawnReplacement(_combatRng));
+            _pendingArmorSpawns.RemoveAt(0);
+            _events.Add(new GuardsRespawned());
+        }
     }
 
     private void AdvancePing(PlayerState p, float delta)
@@ -741,6 +749,11 @@ public sealed class GameSimulation
                 _armors[i].Kill();
                 EventLog.Write(Time, "Armor destroyed by rocket", _armors[i].X, _armors[i].Y);
                 _events.Add(new ArmorDestroyed(i));
+                if (Mode != GameMode.Firefight)
+                {
+                    var start = _pendingArmorSpawns.Count > 0 ? Math.Max(Time, _pendingArmorSpawns[^1].At) : Time;
+                    _pendingArmorSpawns.Add((start + 4f + _combatRng.NextSingle() * 6f, _armors[i]));
+                }
             }
         foreach (var e in _enemies.ToList())
             if (!e.IsDead && (e.X - rocket.X) * (e.X - rocket.X) + (e.Y - rocket.Y) * (e.Y - rocket.Y) <= RocketBlastRadius * RocketBlastRadius)
@@ -1041,7 +1054,7 @@ public sealed class GameSimulation
             HostageTotal, FirefightGuards, ArmSeconds, GuardIncreaseDue, Exit);
         return new WorldSnapshot(_tick, Time, level, players, enemies, hostages, _powerups, targets,
             new ScoreSnapshot(Wins, Losses), Phase, TakeEvents(),
-            _armors.Select((a, i) => new ArmorSnapshot(i, a.X, a.Y, a.Heading, a.TurretAngle, a.IsDead)).ToList(),
+            _armors.Select((a, i) => new ArmorSnapshot(i, a.X, a.Y, a.Heading, a.TurretAngle, a.IsDead, a.AimLevel)).ToList(),
             _rockets.Select(r => new RocketSnapshot(r.X, r.Y, MathF.Atan2(r.Dy, r.Dx))).ToList());
     }
 }

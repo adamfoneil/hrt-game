@@ -17,7 +17,7 @@ public static class ArmorOptions
     public const float AimTolerance = 2f * MathF.PI / 180f;
 
     /// <summary>First guard count at which armor appears; one more armor unit is added per two further guards.</summary>
-    public const int MinGuards = 4;
+    public const int MinGuards = 3;
 
     public static int CountFor(int guards) => guards < MinGuards ? 0 : 1 + (guards - MinGuards) / 2;
 }
@@ -30,11 +30,15 @@ public sealed class ArmorUnit
 {
     private readonly IReadOnlyList<(float X, float Y)> _route;
     private int _routeIndex;
-    private float _cooldown = ArmorOptions.FireInterval / 2f;
+    private float _cooldown;
+    private readonly Random _rng;
+    private float _wanderAngle;
+    private float _wanderTime;
 
     public ArmorUnit(IReadOnlyList<(float X, float Y)> route, int startIndex)
     {
         _route = route;
+        _rng = new Random(startIndex * 7919 + route.Count);
         _routeIndex = route.Count == 0 ? 0 : startIndex % route.Count;
         if (route.Count > 0)
         {
@@ -53,6 +57,12 @@ public sealed class ArmorUnit
     public float Heading { get; private set; }
     public float TurretAngle { get; private set; }
     public bool IsDead { get; private set; }
+
+    /// <summary>0..1 - how closely the turret is pointed at a visible target; 1 means it fires.</summary>
+    public float AimLevel { get; private set; }
+
+    public ArmorUnit SpawnReplacement(Random rng) => new(_route, _route.Count == 0 ? 0 : rng.Next(_route.Count));
+
     public bool FiredThisFrame { get; private set; }
     public bool HitPlayer { get; private set; }
 
@@ -116,12 +126,28 @@ public sealed class ArmorUnit
             }
         }
 
-        var desired = target is { } tgt ? MathF.Atan2(tgt.Y - Y, tgt.X - X) : Heading;
+        float desired;
+        if (target is { } tgt)
+            desired = MathF.Atan2(tgt.Y - Y, tgt.X - X);
+        else
+        {
+            // Idle: sweep the turret toward random bearings.
+            _wanderTime -= dt;
+            if (_wanderTime <= 0f)
+            {
+                _wanderAngle = (_rng.NextSingle() * 2f - 1f) * MathF.PI;
+                _wanderTime = 2f + _rng.NextSingle() * 4f;
+            }
+            desired = _wanderAngle;
+        }
         var diff = AngleDiff(desired, TurretAngle);
         var max = ArmorOptions.TurretSpeed * dt;
         TurretAngle += Math.Clamp(diff, -max, max);
 
-        if (target is not null && MathF.Abs(AngleDiff(desired, TurretAngle)) <= ArmorOptions.AimTolerance && _cooldown <= 0f)
+        var remaining = MathF.Abs(AngleDiff(desired, TurretAngle));
+        AimLevel = target is null ? 0f : remaining <= ArmorOptions.AimTolerance ? 1f : Math.Clamp(1f - remaining / MathF.PI, 0f, 0.99f);
+
+        if (target is not null && remaining <= ArmorOptions.AimTolerance && _cooldown <= 0f)
         {
             _cooldown = ArmorOptions.FireInterval;
             FiredThisFrame = HitPlayer = true;

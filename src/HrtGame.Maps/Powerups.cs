@@ -19,7 +19,7 @@ public static class PowerupSystem
     public const int DefaultDroneCount = 1;
     public const int DefaultExitRevealerCount = 1;
     public const int DefaultRocketLauncherCount = 3;
-    public const int RocketShots = 3;
+    public const int RocketShots = 1;
 
     /// <summary>Seconds snap aim stays active once used.</summary>
     public const float SnapAimSeconds = 30f;

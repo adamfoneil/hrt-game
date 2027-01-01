@@ -49,11 +49,11 @@ public class PowerupTests
     }
 
     [Theory]
-    [InlineData(3, 0)]
+    [InlineData(2, 0)]
+    [InlineData(3, 1)]
     [InlineData(4, 1)]
-    [InlineData(5, 1)]
-    [InlineData(6, 2)]
-    public void Armor_count_starts_at_four_guards_and_grows_every_two(int guards, int expected) =>
+    [InlineData(5, 2)]
+    public void Armor_count_starts_at_three_guards_and_grows_every_two(int guards, int expected) =>
         Assert.Equal(expected, ArmorOptions.CountFor(guards));
 
     [Fact]
@@ -85,7 +85,7 @@ public class PowerupTests
         {
             sim.Step(GameSimulation.TickSeconds, Idle(aimX, p.Y, InputCommands.UsePowerupLeft));
             Assert.True(p.RocketArmed);
-            Assert.Equal(shot == 0 ? 3 : 3 - shot, p.RocketAmmo);
+            Assert.Equal(PowerupSystem.RocketShots - shot, p.RocketAmmo);
             sim.Step(GameSimulation.TickSeconds, Idle(aimX, p.Y, InputCommands.Fire));
             Assert.False(p.RocketArmed);
             for (var i = 0; i < 20; i++)
@@ -94,4 +94,18 @@ public class PowerupTests
         Assert.Equal(0, p.RocketAmmo);
         Assert.Null(p.Slots[0]);
     }
-}
+
+    [Fact]
+    public void One_launcher_fires_exactly_one_rocket_even_with_held_inputs()
+    {
+        var sim = Create();
+        var p = sim.Players[0];
+        p.Slots[0] = PowerupKind.RocketLauncher;
+        var rockets = 0;
+        for (var i = 0; i < 600; i++)
+        {
+            sim.Step(GameSimulation.TickSeconds, Idle(p.X + 1, p.Y, InputCommands.UsePowerupLeft | InputCommands.Fire));
+            rockets += sim.TakeEvents().Count(e => e is RocketFired);
+        }
+        Assert.Equal(1, rockets);
+    }}

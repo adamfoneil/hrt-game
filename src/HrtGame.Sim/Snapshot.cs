@@ -18,7 +18,7 @@ public sealed record WorldSnapshot(
     IReadOnlyList<ArmorSnapshot>? Armors = null,
     IReadOnlyList<RocketSnapshot>? Rockets = null);
 
-public sealed record ArmorSnapshot(int Id, float X, float Y, float Heading, float TurretAngle, bool IsDead);
+public sealed record ArmorSnapshot(int Id, float X, float Y, float Heading, float TurretAngle, bool IsDead, float AimLevel = 0f);
 
 public sealed record RocketSnapshot(float X, float Y, float Angle);
 
